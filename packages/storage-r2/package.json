@@ -1,0 +1,23 @@
+{
+  "name": "@minpm/storage-r2",
+  "version": "0.0.0",
+  "private": true,
+  "description": "R2 Workers binding adapter for BlobStore",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@minpm/storage-ports": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
