@@ -1,0 +1,5 @@
+# 커밋 메시지가 Conventional Commits를 따르는지 검사한다 (commitlint.config.ts).
+commit-msg:
+  commands:
+    commitlint:
+      run: pnpm exec commitlint --edit {1}
