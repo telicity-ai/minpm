@@ -86,21 +86,38 @@ module.exports = {
 
     // ── apps/worker 내부 ───────────────────────────────────────────────────
     {
-      name: "worker-router-is-thin",
+      name: "worker-routing-is-thin",
       comment:
-        "router.ts는 HTTP 메서드·경로를 Route로 바꾸는 일만 한다. 패키지 이름 해석은 registry-core의 도메인 규칙을 쓰고, " +
-        "핸들러(routes/)나 어댑터를 알지 않는다.",
+        "routing/은 경로 정규화와 라우트 선언 → Hono 앱 변환만 한다. 패키지 이름 해석은 registry-core의 도메인 규칙을 쓰고, " +
+        "핸들러(routes/)나 어댑터(deps.ts)를 알지 않는다. 어댑터 조립은 app.ts가 팩토리로 넘긴다.",
       severity: "error",
-      from: { path: `${WORKER_SRC}router\\.ts$` },
-      to: { pathNot: [`${WORKER_SRC}router\\.ts$`, CORE_ENTRY] },
+      from: { path: `${WORKER_SRC}routing/` },
+      to: { pathNot: [`${WORKER_SRC}routing/`, CORE_ENTRY, `${WORKER_SRC}(context|http)\\.ts$`, "node_modules/hono/"] },
     },
     {
       name: "worker-handlers-do-not-call-up",
       comment:
-        "routes/ 핸들러는 app.ts(분기·인증 게이트)와 router.ts, deps.ts, index.ts를 import하지 않는다. 순환과 우회를 막는다.",
+        "routes/ 핸들러는 app.ts(분기)와 deps.ts, index.ts, routing/, 라우트 테이블(routes/index.ts)을 import하지 않는다. " +
+        "순환과 인증 게이트 우회를 막는다.",
       severity: "error",
-      from: { path: `${WORKER_SRC}routes/` },
-      to: { path: `${WORKER_SRC}(app|router|deps|index)\\.ts$` },
+      from: { path: `${WORKER_SRC}routes/`, pathNot: `${WORKER_SRC}routes/index\\.ts$` },
+      to: { path: [`${WORKER_SRC}(app|deps|index)\\.ts$`, `${WORKER_SRC}routing/`, `${WORKER_SRC}routes/index\\.ts$`] },
+    },
+    {
+      name: "worker-route-table-is-wiring-only",
+      comment:
+        "routes/index.ts는 라우트 선언(경로·권한·핸들러 연결)만 한다. 핸들러와 RouteDef 타입 외에는 import하지 않는다.",
+      severity: "error",
+      from: { path: `${WORKER_SRC}routes/index\\.ts$` },
+      to: { pathNot: [`${WORKER_SRC}routes/`, `${WORKER_SRC}routing/define\\.ts$`] },
+    },
+    {
+      name: "worker-routes-assembled-in-app-only",
+      comment:
+        "라우트 테이블은 app.ts에서만 Hono 앱으로 조립한다. 다른 곳이 가져가면 권한 선언이 없는 앱이 생길 수 있다.",
+      severity: "error",
+      from: { pathNot: [`${WORKER_SRC}app\\.ts$`, `${WORKER_SRC}routes/index\\.ts$`, TESTS] },
+      to: { path: `${WORKER_SRC}routes/index\\.ts$` },
     },
 
     // ── 일반 위생 ──────────────────────────────────────────────────────────

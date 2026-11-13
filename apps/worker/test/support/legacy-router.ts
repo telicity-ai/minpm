@@ -7,6 +7,12 @@ import {
 } from "@minpm/registry-core";
 
 /**
+ * 테스트 전용 오라클. Hono로 옮기기 전에 쓰던 직접 만든 라우터를 그대로 남겨 둔 것이다.
+ *
+ * 프로덕션 코드에서는 쓰지 않는다. `routing.differential.test.ts`가 같은 입력을 이 라우터와 실제 Hono 파이프라인에
+ * 넣어 결과가 같은지 비교한다. 이 파일은 "한 번만 디코딩", 예약 세그먼트, 405 같은 규칙의 기준이므로
+ * 라우팅 규칙을 일부러 바꾸는 경우가 아니면 고치지 않는다.
+ *
  * §4.1 MVP HTTP 라우트. 경로 규칙은 registry.npmjs.org와 같다.
  *
  *   GET    /{name}                               packument
