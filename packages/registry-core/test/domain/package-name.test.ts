@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePackageName } from "../src/package-name.ts";
+import { parsePackageName } from "../../src/domain/package-name.ts";
 
 describe("parsePackageName", () => {
   it("scoped 이름을 scope와 이름으로 나눈다", () => {
