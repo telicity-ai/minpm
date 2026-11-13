@@ -56,25 +56,51 @@ worker는 이 함수를 호출할 뿐 `@`, `/`, `-` 같은 형태를 직접 해�
 경로를 만드는 쪽과 읽는 쪽은 서로의 역함수여야 하므로
 [package-path.test.ts](../packages/registry-core/test/domain/package-path.test.ts)가 왕복을 검사한다.
 
+## worker의 요청 처리
+
+worker는 [Hono](https://hono.dev)로 라우팅한다. 컨트롤러 계층 안에서도 역할을 나눈다.
+
+```
+index.ts → app.ts(handleRequest) ──→ routing/path.ts   경로 정규화
+                │                  └→ routing/define.ts  라우트 선언 → Hono 앱 (메서드·이름 검증·인증 게이트)
+                └→ routes/index.ts  라우트 선언 표 (경로·권한·핸들러 연결)
+                        └→ routes/*.ts  핸들러 (RequestContext를 받아 Response를 만든다)
+```
+
+요청 하나의 처리 순서: 레지스트리 주소 확인(500) → base 경로 제거(404) → **경로 정규화(400/404)** → Hono 라우팅(405/404) →
+이름 검증(400) → **인증 게이트(INV-4)** → 핸들러.
+
+- **경로 정규화**(`routing/path.ts`): Hono가 경로를 해석하기 전에 원본 pathname을 세그먼트별로 정확히 한 번만 디코딩하고,
+  `splitPackagePath()`로 이름을 한 세그먼트로 합친 뒤 다시 인코딩해 Hono에 넘긴다(`getPath` 옵션).
+  그래서 `@scope%2fname`과 `@scope/name`이 같은 `/:name` 라우트가 되고, `%252f`는 슬래시가 되지 않으며,
+  `%2d` 같은 인코딩된 예약 세그먼트(`-`)도 라우트 구조 판별을 우회하지 못한다.
+- **라우트 선언**(`routes/index.ts`): 경로, 메서드, 필요 권한, 이름 검증 목적을 표로 적는다. `permission`은 필수 필드라서
+  권한을 안 적은 라우트는 컴파일되지 않는다. null(공개)이 아닌 라우트는 인증을 통과하기 전에는 핸들러와 R2/D1에 닿지 않는다.
+- **오라클**: 직접 만들었던 라우터를 `apps/worker/test/support/legacy-router.ts`에 남겨 두었다.
+  `routing.differential.test.ts`가 같은 입력 20,000개를 오라클과 실제 파이프라인에 넣어 결과가 같은지 비교한다.
+  라우팅이나 Hono 버전을 바꾸면 이 테스트가 인코딩 회귀를 잡는다.
+
 ## 규칙
 
 `.dependency-cruiser.cjs`의 규칙과 이유. 위반하면 `bun run deps`가 실패한다.
 
-| 규칙                             | 막는 것                                                          |
-| -------------------------------- | ---------------------------------------------------------------- |
-| `domain-is-pure`                 | domain이 usecases·포트·어댑터·앱·Node 내장 모듈에 의존           |
-| `usecases-depend-inward-only`    | usecases가 domain과 storage-ports 밖을 import (구체 어댑터 포함) |
-| `core-internals-no-barrel`       | registry-core 내부가 `index.ts`를 거쳐 순환                      |
-| `core-public-api-only`           | registry-core 밖에서 domain/usecases 파일을 직접 import          |
-| `ports-are-self-contained`       | storage-ports가 다른 패키지나 npm 패키지에 의존                  |
-| `adapters-implement-ports-only`  | 어댑터가 core·앱·다른 어댑터를 import                            |
-| `composition-root-only`          | `apps/worker/src/deps.ts` 밖에서 R2/D1 어댑터 import             |
-| `worker-router-is-thin`          | `router.ts`가 core 공개 API 외에 의존 (핸들러 포함)              |
-| `worker-handlers-do-not-call-up` | `routes/` 핸들러가 app·router·deps·index를 import                |
-| `no-circular`                    | 순환 의존                                                        |
-| `src-must-not-import-tests`      | 프로덕션 코드가 테스트를 import                                  |
-| `no-undeclared-deps`             | 자기 package.json에 없는 npm 패키지 import                       |
-| `no-dev-deps-in-src`             | src가 devDependencies를 import                                   |
+| 규칙                                  | 막는 것                                                                   |
+| ------------------------------------- | ------------------------------------------------------------------------- |
+| `domain-is-pure`                      | domain이 usecases·포트·어댑터·앱·Node 내장 모듈에 의존                    |
+| `usecases-depend-inward-only`         | usecases가 domain과 storage-ports 밖을 import (구체 어댑터 포함)          |
+| `core-internals-no-barrel`            | registry-core 내부가 `index.ts`를 거쳐 순환                               |
+| `core-public-api-only`                | registry-core 밖에서 domain/usecases 파일을 직접 import                   |
+| `ports-are-self-contained`            | storage-ports가 다른 패키지나 npm 패키지에 의존                           |
+| `adapters-implement-ports-only`       | 어댑터가 core·앱·다른 어댑터를 import                                     |
+| `composition-root-only`               | `apps/worker/src/deps.ts` 밖에서 R2/D1 어댑터 import                      |
+| `worker-routing-is-thin`              | `routing/`이 core 공개 API·context·http·hono 외에 의존 (핸들러·deps 포함) |
+| `worker-handlers-do-not-call-up`      | `routes/` 핸들러가 app·deps·index·routing·라우트 테이블을 import          |
+| `worker-route-table-is-wiring-only`   | `routes/index.ts`가 핸들러와 `RouteDef` 타입 외에 의존                    |
+| `worker-routes-assembled-in-app-only` | `app.ts` 밖에서 라우트 테이블을 import                                    |
+| `no-circular`                         | 순환 의존                                                                 |
+| `src-must-not-import-tests`           | 프로덕션 코드가 테스트를 import                                           |
+| `no-undeclared-deps`                  | 자기 package.json에 없는 npm 패키지 import                                |
+| `no-dev-deps-in-src`                  | src가 devDependencies를 import                                            |
 
 새 패키지나 계층을 만들면 규칙부터 추가한다. 규칙을 바꿀 때는 일부러 위반하는 파일을 만들어
 실제로 잡히는지 확인한다. 설정 실수로 규칙이 아무것도 못 보는 경우가 있었다(아래 주의 참고).

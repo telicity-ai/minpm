@@ -38,8 +38,11 @@
 
 ## 지켜야 할 불변조건
 
-- INV-4: 인증 전에는 R2/D1을 조회하지 않는다. `apps/worker/src/app.ts`의 인증 게이트는 fail-closed다.
-- 라우터는 인코딩된 원본 pathname을 세그먼트별로 정확히 한 번만 디코딩한다. 프레임워크 라우터로 바꾸지 않는다.
+- INV-4: 인증 전에는 R2/D1을 조회하지 않는다. 모든 라우트는 `apps/worker/src/routes/index.ts`에서 `permission`을 필수로 선언하고(생략하면 컴파일 오류),
+  `routing/define.ts`의 `serve()`가 인증을 통과하기 전에는 핸들러와 `deps`를 만들지 않는다. 인증 게이트는 fail-closed다.
+- worker는 Hono를 쓴다. 인코딩된 원본 pathname은 라우팅 전에 `routing/path.ts`의 `toRoutingPath()`가 세그먼트별로 정확히 한 번만 디코딩하고
+  패키지 이름을 한 세그먼트로 합친 뒤, Hono의 `getPath` 옵션으로 그 정규 경로를 넘긴다. Hono가 원본 경로를 직접 디코딩·라우팅하게 하지 않는다.
+  라우팅을 바꾸면 `test/routing.differential.test.ts`(오라클: `test/support/legacy-router.ts`)가 통과해야 한다.
 - URL·이름 규칙은 npm 레지스트리 표준을 따른다. 독자 규칙을 만들지 않는다.
   - 경로는 registry.npmjs.org와 같다. tarball은 `/@scope/name/-/name-<version>.tgz`이며 `tarballUrl()`로만 만든다.
   - 레지스트리 주소는 운영자가 `REGISTRY_URL`로 정한다(하위 경로 가능). 공개 URL은 `ctx.registryUrl` 기준으로 만든다.
