@@ -7,7 +7,9 @@
 ## 명령
 
 - 패키지 매니저는 Bun이다. Bun은 설치와 스크립트 실행만 맡고, wrangler·vitest·tsc는 Node(`.node-version`)로 실행된다.
-- `bun run check` — lint + typecheck + test (커밋 전 기준)
+- `bun run check` — lint + typecheck + deps + knip + test (커밋 전 기준)
+- `bun run deps` — 계층 의존 규칙 검사(dependency-cruiser). 출력의 `modules cruised`가 0이면 소스를 못 읽은 것이다.
+- `bun run knip` — 안 쓰는 파일·export·의존성 검사
 - `bun run format` — Biome 자동 수정
 - `bun run --filter @minpm/worker dev` / `db:migrate:local` / `cf-typegen`
 - `wrangler.jsonc`의 바인딩을 바꾸면 `bun run --filter @minpm/worker cf-typegen`으로 `worker-configuration.d.ts`를 다시 만든다.
@@ -22,7 +24,11 @@
 
 ## 구조 규칙
 
-- 의존 방향: `registry-core → storage-ports ← storage-r2, metadata-d1`. 구체 어댑터 조립은 `apps/worker/src/deps.ts`에서만 한다.
+- 의존 방향: `apps → registry-core(usecases → domain) → storage-ports ← storage-r2, metadata-d1`. 구체 어댑터 조립은 `apps/worker/src/deps.ts`에서만 한다.
+  계층과 규칙은 `docs/architecture.md`, 기계 검사는 `.dependency-cruiser.cjs`(`bun run deps`)다. 새 계층·패키지를 만들면 규칙부터 추가한다.
+- `registry-core`는 `domain/`(저장소를 모르는 순수 규칙)과 `usecases/`(domain + 포트로 동작을 수행)로 나뉜다. 밖에서는 `index.ts` 공개 API로만 import한다.
+- 패키지 이름의 해석·검증·경로 생성은 `registry-core/src/domain`에서만 한다(`parsePackageName`, `splitPackagePath`, `tarballPath`, `isInScope`).
+  worker 등 바깥 계층은 `@`·`/`·`-` 같은 이름 형태를 직접 다루지 않는다. `PackageName`은 brand 타입이라 리터럴로 만들 수 없다.
 - 내부 패키지는 빌드 없이 TS 소스(`exports: ./src/index.ts`)를 내보낸다. 번들은 wrangler(esbuild)와 tsdown(CLI)이 한다.
 - `registry-core`, `storage-ports`는 런타임 중립이다(`lib: WebWorker`). Node/Workers 전용 API를 쓰지 않는다.
 - import는 `.ts` 확장자를 붙인다.

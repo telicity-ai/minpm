@@ -58,6 +58,10 @@
 | 8 MiB 게시 상한    | M0 벤치마크 후 재결정 (§11.2).                                                                                                      |
 | Unpublish          | v0.1 미지원, immutable version (§11.2).                                                                                             |
 
+## 구조
+
+- [아키텍처](architecture.md) — 계층, 패키지 이름 해석의 소유, 의존 규칙(dependency-cruiser)과 knip
+
 ## 운영
 
 - [배포](operations/deploy.md)
