@@ -1,0 +1,46 @@
+# minpm
+
+사용자 소유 Cloudflare 계정(Worker + R2 + D1)에 배포하는 self-hosted npm 호환 private registry.
+설계 기준: _Universal Package Registry Architecture Spec v0.2_. 코드 주석의 `§`, `INV-n`, `ADR-n`, `M0~M3` 표기는 이 스펙을 가리킨다.
+스펙 이후 결정된 사항, 열린 결정, 마일스톤은 `docs/README.md`에 있으며 스펙 본문보다 우선한다.
+
+## 명령
+
+- `pnpm check` — lint + typecheck + test (커밋 전 기준)
+- `pnpm format` — Biome 자동 수정
+- `pnpm --filter @minpm/worker dev` / `db:migrate:local` / `cf-typegen`
+- `wrangler.jsonc`의 바인딩을 바꾸면 `pnpm --filter @minpm/worker cf-typegen`으로 `worker-configuration.d.ts`를 다시 만든다.
+  새 secret은 `wrangler.jsonc`의 `secrets.required`에 선언한다. 그래야 `.dev.vars` 유무와 관계없이 `Env` 타입이 같게 생성된다.
+
+## 커밋
+
+- Conventional Commits를 영어로 쓴다. `pnpm install`이 설치하는 lefthook commit-msg 훅이 commitlint로 검사한다.
+- scope는 워크스페이스 패키지 이름(`worker`, `cli`, `registry-core`, `storage-ports`, `storage-r2`, `metadata-d1`,
+  `protocol-tests`, `e2e`, `fault-injection`)이나 `deps`, `release`만 쓴다. 저장소 전체에 걸친 변경은 scope를 생략한다.
+- 여러 패키지를 건드린 변경은 가능하면 패키지별 커밋으로 나눈다.
+
+## 구조 규칙
+
+- 의존 방향: `registry-core → storage-ports ← storage-r2, metadata-d1`. 구체 어댑터 조립은 `apps/worker/src/deps.ts`에서만 한다.
+- 내부 패키지는 빌드 없이 TS 소스(`exports: ./src/index.ts`)를 내보낸다. 번들은 wrangler(esbuild)와 tsdown(CLI)이 한다.
+- `registry-core`, `storage-ports`는 런타임 중립이다(`lib: WebWorker`). Node/Workers 전용 API를 쓰지 않는다.
+- import는 `.ts` 확장자를 붙인다.
+- 공유 의존성 버전은 `pnpm-workspace.yaml`의 `catalog:`에서 관리한다.
+
+## 지켜야 할 불변조건
+
+- INV-4: 인증 전에는 R2/D1을 조회하지 않는다. `apps/worker/src/app.ts`의 인증 게이트는 fail-closed다.
+- 라우터는 인코딩된 원본 pathname을 세그먼트별로 정확히 한 번만 디코딩한다. 프레임워크 라우터로 바꾸지 않는다.
+- URL·이름 규칙은 npm 레지스트리 표준을 따른다. 독자 규칙을 만들지 않는다.
+  - 경로는 registry.npmjs.org와 같다. tarball은 `/@scope/name/-/name-<version>.tgz`이며 `tarballUrl()`로만 만든다.
+  - 레지스트리 주소는 운영자가 `REGISTRY_URL`로 정한다(하위 경로 가능). 공개 URL은 `ctx.registryUrl` 기준으로 만든다.
+  - 패키지 이름은 `parsePackageName()`(validate-npm-package-name)으로 검증한다. 게시는 신규 규칙, 조회는 기존 규칙.
+- private 응답은 `Cache-Control: private, no-store`. 로그에 Authorization·토큰을 남기지 않는다.
+- 버전은 불변이다. dist-tag만 바뀐다. AVAILABLE 버전만 조회에 노출한다.
+- D1 스키마를 바꾸면 새 migration을 추가하고 `SCHEMA_VERSION`과 `settings.schema_version`을 함께 올린다.
+
+## 테스트
+
+- worker 테스트는 `@cloudflare/vitest-plugin`(구 vitest-pool-workers)으로 Miniflare에서 돈다. D1 migration은 `test/apply-migrations.ts`가 적용한다.
+- 테스트 간 D1 상태가 공유되므로 각 테스트는 필요한 데이터를 직접 정리·준비한다.
+- 아직 구현되지 않은 스펙 시나리오는 `it.todo`로 남겨 두었다. 구현하면서 실제 테스트로 바꾼다.
