@@ -1,0 +1,12 @@
+# Bun은 패키지 설치와 스크립트 실행만 맡는다. wrangler·vitest·tsc·commitlint는 Node(.node-version)로 실행된다.
+#
+# package.json 참고
+# - workspaces.catalog: 워크스페이스 전체가 같은 버전을 쓰도록 공유 의존성을 고정한다.
+#   @cloudflare/vitest-plugin은 deprecated된 @cloudflare/vitest-pool-workers의 새 이름이다.
+# - trustedDependencies: install 스크립트 실행을 허용할 패키지.
+#   workerd·esbuild·@biomejs/biome는 바이너리 설치, lefthook은 .git/hooks에 commit-msg 훅 설치에 필요하다.
+
+[install]
+# 각 패키지는 자신의 package.json에 선언한 의존성만 import할 수 있다.
+# registry-core → storage-ports ← storage-r2, metadata-d1 의존 방향을 설치 구조로도 강제한다.
+linker = "isolated"

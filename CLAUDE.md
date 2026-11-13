@@ -6,15 +6,16 @@
 
 ## 명령
 
-- `pnpm check` — lint + typecheck + test (커밋 전 기준)
-- `pnpm format` — Biome 자동 수정
-- `pnpm --filter @minpm/worker dev` / `db:migrate:local` / `cf-typegen`
-- `wrangler.jsonc`의 바인딩을 바꾸면 `pnpm --filter @minpm/worker cf-typegen`으로 `worker-configuration.d.ts`를 다시 만든다.
+- 패키지 매니저는 Bun이다. Bun은 설치와 스크립트 실행만 맡고, wrangler·vitest·tsc는 Node(`.node-version`)로 실행된다.
+- `bun run check` — lint + typecheck + test (커밋 전 기준)
+- `bun run format` — Biome 자동 수정
+- `bun run --filter @minpm/worker dev` / `db:migrate:local` / `cf-typegen`
+- `wrangler.jsonc`의 바인딩을 바꾸면 `bun run --filter @minpm/worker cf-typegen`으로 `worker-configuration.d.ts`를 다시 만든다.
   새 secret은 `wrangler.jsonc`의 `secrets.required`에 선언한다. 그래야 `.dev.vars` 유무와 관계없이 `Env` 타입이 같게 생성된다.
 
 ## 커밋
 
-- Conventional Commits를 영어로 쓴다. `pnpm install`이 설치하는 lefthook commit-msg 훅이 commitlint로 검사한다.
+- Conventional Commits를 영어로 쓴다. `bun install`이 설치하는 lefthook commit-msg 훅이 commitlint로 검사한다.
 - scope는 워크스페이스 패키지 이름(`worker`, `cli`, `registry-core`, `storage-ports`, `storage-r2`, `metadata-d1`,
   `protocol-tests`, `e2e`, `fault-injection`)이나 `deps`, `release`만 쓴다. 저장소 전체에 걸친 변경은 scope를 생략한다.
 - 여러 패키지를 건드린 변경은 가능하면 패키지별 커밋으로 나눈다.
@@ -25,7 +26,9 @@
 - 내부 패키지는 빌드 없이 TS 소스(`exports: ./src/index.ts`)를 내보낸다. 번들은 wrangler(esbuild)와 tsdown(CLI)이 한다.
 - `registry-core`, `storage-ports`는 런타임 중립이다(`lib: WebWorker`). Node/Workers 전용 API를 쓰지 않는다.
 - import는 `.ts` 확장자를 붙인다.
-- 공유 의존성 버전은 `pnpm-workspace.yaml`의 `catalog:`에서 관리한다.
+- 공유 의존성 버전은 루트 `package.json`의 `workspaces.catalog`에서 관리하고 각 패키지는 `catalog:`로 참조한다.
+- 설치는 isolated linker(`bunfig.toml`)라서 각 패키지는 자신의 `package.json`에 선언한 의존성만 import할 수 있다.
+- install 스크립트가 필요한 의존성은 루트 `package.json`의 `trustedDependencies`에 추가한다(`bun pm untrusted`로 확인).
 
 ## 지켜야 할 불변조건
 

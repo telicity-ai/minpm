@@ -10,15 +10,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
+      # Bun 버전은 package.json의 packageManager에서 읽는다.
+      - uses: oven-sh/setup-bun@v2
+      # wrangler·vitest·tsc는 Node로 실행된다.
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm typecheck
-      - run: pnpm test
-      - run: pnpm build
+      - run: bun install --frozen-lockfile
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bun run test
+      - run: bun run build
       # 계정 없이 wrangler 설정과 번들이 유효한지 확인한다.
-      - run: pnpm --filter @minpm/worker exec wrangler deploy --dry-run --outdir dist
+      - run: bun run wrangler deploy --dry-run --outdir dist
+        working-directory: apps/worker

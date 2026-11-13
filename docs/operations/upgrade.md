@@ -7,6 +7,6 @@
 
 ```sh
 cd apps/worker
-npx wrangler d1 migrations apply DB --remote
-npx wrangler deploy
+bun run wrangler d1 migrations apply DB --remote
+bun run wrangler deploy
 ```

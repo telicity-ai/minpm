@@ -30,10 +30,10 @@
 
 ```sh
 cd apps/worker
-npx wrangler login
-npx wrangler deploy                                  # D1/R2는 database_id 생략 시 자동 프로비저닝
-npx wrangler d1 migrations apply DB --remote
-openssl rand -hex 32 | npx wrangler secret put TOKEN_PEPPER
+bun run wrangler login
+bun run wrangler deploy                              # D1/R2는 database_id 생략 시 자동 프로비저닝
+bun run wrangler d1 migrations apply DB --remote
+openssl rand -hex 32 | bun run wrangler secret put TOKEN_PEPPER
 ```
 
 ## 확인할 것

@@ -29,23 +29,23 @@ docs/
 
 ## 개발
 
-Node 24, pnpm 10이 필요하다.
+Node 24와 Bun 1.4가 필요하다. Bun은 패키지 설치와 스크립트 실행을 맡고, wrangler·vitest 등은 Node로 실행된다.
 
 ```sh
-pnpm install
+bun install
 cp apps/worker/.dev.vars.example apps/worker/.dev.vars
-pnpm --filter @minpm/worker db:migrate:local   # 로컬 D1에 migration 적용
-pnpm dev                                       # wrangler dev
+bun run --filter @minpm/worker db:migrate:local   # 로컬 D1에 migration 적용
+bun run dev                                       # wrangler dev
 npm ping --registry http://localhost:8787/
 ```
 
-| 명령                        | 내용                                           |
-| --------------------------- | ---------------------------------------------- |
-| `pnpm check`                | lint + typecheck + test                        |
-| `pnpm lint` / `pnpm format` | Biome 검사 / 자동 수정                         |
-| `pnpm typecheck`            | 전 패키지 `tsc`                                |
-| `pnpm test`                 | 전 패키지 Vitest (worker는 Miniflare에서 실행) |
-| `pnpm build`                | CLI 번들 (`apps/cli/dist`)                     |
+| 명령                              | 내용                                           |
+| --------------------------------- | ---------------------------------------------- |
+| `bun run check`                   | lint + typecheck + test                        |
+| `bun run lint` / `bun run format` | Biome 검사 / 자동 수정                         |
+| `bun run typecheck`               | 전 패키지 `tsc`                                |
+| `bun run test`                    | 전 패키지 Vitest (worker는 Miniflare에서 실행) |
+| `bun run build`                   | CLI 번들 (`apps/cli/dist`)                     |
 
 ## 레지스트리 주소와 규칙
 
@@ -79,7 +79,7 @@ npmScopes:
 ## 기여
 
 커밋 메시지는 [Conventional Commits](https://www.conventionalcommits.org/)를 영어로 쓴다.
-`pnpm install` 때 lefthook이 commit-msg 훅을 설치하며, commitlint가 메시지를 검사한다.
+`bun install` 때 lefthook이 commit-msg 훅을 설치하며, commitlint가 메시지를 검사한다.
 
 ```
 feat(worker): add tarball streaming with range support

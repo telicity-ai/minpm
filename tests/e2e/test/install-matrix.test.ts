@@ -5,7 +5,7 @@ import { describe, it } from "vitest";
  *
  * 구현 방향: `wrangler dev`로 띄운 레지스트리에 대해, 클라이언트별 fixture 프로젝트를
  * 테스트 시점에 임시 디렉터리에 생성해 설치한다. 저장소에 중첩 프로젝트를 커밋하지 않는다
- * (루트의 packageManager 필드 때문에 corepack이 Yarn 프로젝트를 방해한다).
+ * (상위 디렉터리의 package.json·packageManager·workspaces 설정이 각 클라이언트의 동작에 섞여 들지 않게 한다).
  */
 const CLIENTS = ["npm", "pnpm", "yarn-modern", "bun"] as const;
 
