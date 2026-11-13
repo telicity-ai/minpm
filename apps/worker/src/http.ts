@@ -1,5 +1,5 @@
 /** private 메타데이터·tarball은 공유 캐시에 남기지 않는다 (§4.2, §6.1). */
-export const PRIVATE_NO_STORE = "private, no-store";
+const PRIVATE_NO_STORE = "private, no-store";
 
 export function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
   const headers = new Headers(init.headers);
