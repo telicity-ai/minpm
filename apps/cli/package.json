@@ -1,0 +1,31 @@
+{
+  "name": "@minpm/cli",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Deploy / token / backup / doctor CLI for a self-hosted minpm registry",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "minpm": "./dist/index.mjs"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "dev": "tsx src/index.ts",
+    "build": "tsdown",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "commander": "catalog:"
+  },
+  "devDependencies": {
+    "@minpm/registry-core": "workspace:*",
+    "@types/node": "catalog:",
+    "tsdown": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}
