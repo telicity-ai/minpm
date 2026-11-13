@@ -1,8 +1,16 @@
-import type { PackageName } from "@minpm/registry-core";
+import { type PackageName, parsePackageName } from "@minpm/registry-core";
 import { describe, expect, it } from "vitest";
 import { matchRoute } from "../src/router.ts";
 
-const acmeUi: PackageName = { name: "@acme/ui", scope: "@acme", unscopedName: "ui" };
+function name(raw: string): PackageName {
+  const parsed = parsePackageName(raw, "read");
+  if (!parsed.ok) {
+    throw new Error(`invalid test fixture name: ${raw}`);
+  }
+  return parsed.value;
+}
+
+const acmeUi = name("@acme/ui");
 
 describe("matchRoute", () => {
   it.each(["@acme%2fui", "@acme%2Fui", "@acme/ui"])("packument 경로 /%s", (path) => {
