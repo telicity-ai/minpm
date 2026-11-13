@@ -1,0 +1,53 @@
+import { env } from "cloudflare:workers";
+import { SCHEMA_VERSION } from "@minpm/metadata-d1";
+import { beforeEach, describe, expect, it } from "vitest";
+
+const NOW = 1_700_000_000_000;
+
+describe("D1 schema (§3.2)", () => {
+  // 테스트 간 D1 상태가 공유되므로 매번 데이터를 비우고 시작한다.
+  beforeEach(async () => {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM dist_tags"),
+      env.DB.prepare("DELETE FROM versions"),
+      env.DB.prepare("DELETE FROM packages"),
+      env.DB.prepare(
+        "INSERT INTO packages (id, name, visibility, created_at, updated_at) VALUES (1, '@acme/ui', 'private', ?1, ?1)",
+      ).bind(NOW),
+    ]);
+  });
+
+  it("migration이 모든 테이블을 만든다", async () => {
+    // _cf_*, sqlite_* 내부 테이블과 wrangler의 d1_migrations는 제외한다.
+    const { results } = await env.DB.prepare(
+      `SELECT name FROM sqlite_master
+       WHERE type = 'table'
+         AND name NOT LIKE '\\_%' ESCAPE '\\'
+         AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'
+         AND name <> 'd1_migrations'
+       ORDER BY name`,
+    ).all<{ name: string }>();
+    expect(results.map((r) => r.name)).toEqual(["dist_tags", "packages", "settings", "tokens", "versions"]);
+  });
+
+  it("settings.schema_version이 코드의 SCHEMA_VERSION과 일치한다", async () => {
+    const row = await env.DB.prepare("SELECT value_json FROM settings WHERE key = 'schema_version'").first<{
+      value_json: string;
+    }>();
+    expect(JSON.parse(row?.value_json ?? "null")).toBe(SCHEMA_VERSION);
+  });
+
+  it("INV-1: 같은 (package, version)은 두 번 예약할 수 없다", async () => {
+    const reserve = env.DB.prepare(
+      "INSERT INTO versions (package_id, version, status, reservation_id) VALUES (1, '1.0.0', 'STAGING', ?1)",
+    );
+    await reserve.bind("r1").run();
+    await expect(reserve.bind("r2").run()).rejects.toThrow(/UNIQUE/);
+  });
+
+  it("INV-2: blob 정보가 없는 버전은 AVAILABLE이 될 수 없다", async () => {
+    await expect(
+      env.DB.prepare("INSERT INTO versions (package_id, version, status) VALUES (1, '1.0.0', 'AVAILABLE')").run(),
+    ).rejects.toThrow(/CHECK/);
+  });
+});

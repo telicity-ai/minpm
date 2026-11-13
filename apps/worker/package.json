@@ -1,0 +1,29 @@
+{
+  "name": "@minpm/worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "npm-compatible registry HTTP API on Cloudflare Workers",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "cf-typegen": "wrangler types --include-runtime=false --strict-vars=false",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@minpm/metadata-d1": "workspace:*",
+    "@minpm/registry-core": "workspace:*",
+    "@minpm/storage-ports": "workspace:*",
+    "@minpm/storage-r2": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "catalog:",
+    "@cloudflare/workers-types": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
+  }
+}
