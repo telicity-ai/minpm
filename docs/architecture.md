@@ -80,27 +80,37 @@ index.ts → app.ts(handleRequest) ──→ routing/path.ts   경로 정규화
   `routing.differential.test.ts`가 같은 입력 20,000개를 오라클과 실제 파이프라인에 넣어 결과가 같은지 비교한다.
   라우팅이나 Hono 버전을 바꾸면 이 테스트가 인코딩 회귀를 잡는다.
 
+## 포트 계약 테스트와 in-memory 구현
+
+`packages/protocol-tests`는 npm 프로토콜 fixture 외에 포트의 참조 구현(`/memory`)과 계약 스위트(`/contract`)를 둔다.
+usecase 테스트는 in-memory 구현으로 어댑터를 기다리지 않고, D1·R2 어댑터는 같은 계약 스위트를 통과해야 한다.
+이 두 폴더는 `storage-ports`와 vitest만 import하고, 배포되는 `src`는 가져가지 않는다.
+`metadata-d1/src/token-sql.ts`는 운영자 CLI가 쓰는 순수 SQL 문자열 함수이며, 어댑터 조립 규칙(`composition-root-only`)의 유일한 예외다.
+작업 분할과 계약 목록은 [M1 계획](plan/m1.md)을 본다.
+
 ## 규칙
 
 `.dependency-cruiser.cjs`의 규칙과 이유. 위반하면 `bun run deps`가 실패한다.
 
-| 규칙                                  | 막는 것                                                                   |
-| ------------------------------------- | ------------------------------------------------------------------------- |
-| `domain-is-pure`                      | domain이 usecases·포트·어댑터·앱·Node 내장 모듈에 의존                    |
-| `usecases-depend-inward-only`         | usecases가 domain과 storage-ports 밖을 import (구체 어댑터 포함)          |
-| `core-internals-no-barrel`            | registry-core 내부가 `index.ts`를 거쳐 순환                               |
-| `core-public-api-only`                | registry-core 밖에서 domain/usecases 파일을 직접 import                   |
-| `ports-are-self-contained`            | storage-ports가 다른 패키지나 npm 패키지에 의존                           |
-| `adapters-implement-ports-only`       | 어댑터가 core·앱·다른 어댑터를 import                                     |
-| `composition-root-only`               | `apps/worker/src/deps.ts` 밖에서 R2/D1 어댑터 import                      |
-| `worker-routing-is-thin`              | `routing/`이 core 공개 API·context·http·hono 외에 의존 (핸들러·deps 포함) |
-| `worker-handlers-do-not-call-up`      | `routes/` 핸들러가 app·deps·index·routing·라우트 테이블을 import          |
-| `worker-route-table-is-wiring-only`   | `routes/index.ts`가 핸들러와 `RouteDef` 타입 외에 의존                    |
-| `worker-routes-assembled-in-app-only` | `app.ts` 밖에서 라우트 테이블을 import                                    |
-| `no-circular`                         | 순환 의존                                                                 |
-| `src-must-not-import-tests`           | 프로덕션 코드가 테스트를 import                                           |
-| `no-undeclared-deps`                  | 자기 package.json에 없는 npm 패키지 import                                |
-| `no-dev-deps-in-src`                  | src가 devDependencies를 import                                            |
+| 규칙                                      | 막는 것                                                                   |
+| ----------------------------------------- | ------------------------------------------------------------------------- |
+| `domain-is-pure`                          | domain이 usecases·포트·어댑터·앱·Node 내장 모듈에 의존                    |
+| `usecases-depend-inward-only`             | usecases가 domain과 storage-ports 밖을 import (구체 어댑터 포함)          |
+| `core-internals-no-barrel`                | registry-core 내부가 `index.ts`를 거쳐 순환                               |
+| `core-public-api-only`                    | registry-core 밖에서 domain/usecases 파일을 직접 import                   |
+| `ports-are-self-contained`                | storage-ports가 다른 패키지나 npm 패키지에 의존                           |
+| `adapters-implement-ports-only`           | 어댑터가 core·앱·다른 어댑터를 import                                     |
+| `composition-root-only`                   | `apps/worker/src/deps.ts` 밖에서 R2/D1 어댑터 import                      |
+| `worker-routing-is-thin`                  | `routing/`이 core 공개 API·context·http·hono 외에 의존 (핸들러·deps 포함) |
+| `worker-handlers-do-not-call-up`          | `routes/` 핸들러가 app·deps·index·routing·라우트 테이블을 import          |
+| `worker-route-table-is-wiring-only`       | `routes/index.ts`가 핸들러와 `RouteDef` 타입 외에 의존                    |
+| `worker-routes-assembled-in-app-only`     | `app.ts` 밖에서 라우트 테이블을 import                                    |
+| `test-support-uses-ports-only`            | protocol-tests의 in-memory 구현·계약 스위트가 포트와 vitest 외에 의존     |
+| `production-must-not-import-test-support` | 배포되는 src가 in-memory 구현·계약 스위트를 import                        |
+| `no-circular`                             | 순환 의존                                                                 |
+| `src-must-not-import-tests`               | 프로덕션 코드가 테스트를 import                                           |
+| `no-undeclared-deps`                      | 자기 package.json에 없는 npm 패키지 import                                |
+| `no-dev-deps-in-src`                      | src가 devDependencies를 import                                            |
 
 새 패키지나 계층을 만들면 규칙부터 추가한다. 규칙을 바꿀 때는 일부러 위반하는 파일을 만들어
 실제로 잡히는지 확인한다. 설정 실수로 규칙이 아무것도 못 보는 경우가 있었다(아래 주의 참고).
