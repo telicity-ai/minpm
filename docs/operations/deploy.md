@@ -88,14 +88,16 @@ bunx wrangler login
 secrets="$(mktemp)"
 printf 'TOKEN_PEPPER=%s\n' "$(openssl rand -hex 32)" > "$secrets"
 bunx wrangler deploy --secrets-file "$secrets"     # database_id를 생략한 D1·R2는 자동 프로비저닝
+# 지우기 전에 TOKEN_PEPPER 값을 비밀 저장소에 옮겨 둔다 (아래 참고)
 rm "$secrets"
-bunx wrangler d1 migrations apply DB --remote
+bunx wrangler d1 migrations apply DB --remote      # database_id가 없으면 database_name으로 찾는다
 curl https://npm.example.com/-/ping
 ```
 
 - 계정 없이 설정과 번들만 확인하려면 `bunx wrangler deploy --dry-run --outdir dist`(예시의 `bun run check`)를 쓴다.
 - 이후 배포는 `bunx wrangler deploy`만 하면 된다. secret은 배포로 지워지지 않는다.
 - `TOKEN_PEPPER`를 바꾸면 기존 토큰 해시가 맞지 않게 되어 발급한 토큰을 모두 다시 만들어야 한다.
+  Cloudflare secret은 다시 읽을 수 없으므로 값을 비밀 저장소에 보관한다. 다른 계정으로 복원할 때 기존 토큰을 쓰려면 같은 값이 필요하다.
 
 minpm 버전을 올리는 절차는 [업그레이드](upgrade.md)에 있다.
 
