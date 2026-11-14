@@ -112,4 +112,59 @@ describe("D1MetadataStore (D1 specifics)", () => {
     expect(pkg?.distTags).toEqual({ latest: "1.1.0" });
     expect(pkg?.updatedAt).toEqual(at(3000));
   });
+
+  it("낡은 reservation의 commit이 거부되면 dist_tags와 packages.updated_at은 바뀌지 않는다", async () => {
+    const { store, name, reserve, commit, versionRow } = setup();
+    const published = await reserve("1.0.0");
+    await commit("1.0.0", published.reservationId, ["latest"], at(1000));
+    const v100 = await versionRow("1.0.0");
+    const tagRows = () =>
+      env.DB.prepare(
+        `SELECT d.tag AS tag, d.version_id AS version_id FROM dist_tags d JOIN packages p ON p.id = d.package_id
+         WHERE p.name = ?1 ORDER BY d.tag`,
+      )
+        .bind(name)
+        .all<{ tag: string; version_id: number }>();
+    const updatedAtRow = () =>
+      env.DB.prepare("SELECT updated_at FROM packages WHERE name = ?1").bind(name).first<{ updated_at: number }>();
+    const updatedAtBefore = await updatedAtRow();
+
+    // A가 1.1.0을 예약하고 임대가 만료되어 B가 인수한다. 행은 STAGING이고 reservation_id는 B다.
+    const a = await reserve("1.1.0", at(2000), "private", "a");
+    const b = await reserve("1.1.0", at(2000 + LEASE_MS), "private", "b");
+    expect(b.reservationId).not.toBe(a.reservationId);
+
+    await expect(commit("1.1.0", a.reservationId, ["latest", "next"], at(200_000))).rejects.toMatchObject({
+      name: "ReservationLostError",
+    });
+
+    const pkg = await store.resolvePackage(name);
+    expect(pkg?.distTags).toEqual({ latest: "1.0.0" });
+    expect(pkg?.updatedAt).toEqual(at(1000));
+    expect((await tagRows()).results).toEqual([{ tag: "latest", version_id: v100?.id }]);
+    expect(await updatedAtRow()).toEqual(updatedAtBefore);
+    expect(await versionRow("1.1.0")).toMatchObject({ status: "STAGING", reservation_id: b.reservationId });
+
+    // 거부된 시도가 B의 commit을 막지 않는다.
+    await commit("1.1.0", b.reservationId, ["latest"], at(300_000));
+    expect((await store.resolvePackage(name))?.distTags).toEqual({ latest: "1.1.0" });
+  });
+
+  it("dist-tag가 AVAILABLE이 아닌 버전을 가리키는 행이 있어도 resolvePackage는 노출하지 않는다", async () => {
+    const { store, name, reserve, commit, versionRow } = setup();
+    const r1 = await reserve("1.0.0");
+    await commit("1.0.0", r1.reservationId, ["latest"], at(1000));
+    await reserve("2.0.0", at(2000));
+    const staging = await versionRow("2.0.0");
+    expect(staging?.status).toBe("STAGING");
+    await env.DB.prepare(
+      "INSERT INTO dist_tags (package_id, tag, version_id) SELECT id, 'beta', ?2 FROM packages WHERE name = ?1",
+    )
+      .bind(name, staging?.id)
+      .run();
+
+    const pkg = await store.resolvePackage(name);
+    expect(pkg?.distTags).toEqual({ latest: "1.0.0" });
+    expect(pkg?.versions.map((v) => v.version)).toEqual(["1.0.0"]);
+  });
 });
