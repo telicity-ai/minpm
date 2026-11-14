@@ -123,6 +123,9 @@
       "name": "@minpm/tests-fault-injection",
       "version": "0.0.0",
       "devDependencies": {
+        "@minpm/protocol-tests": "workspace:*",
+        "@minpm/registry-core": "workspace:*",
+        "@minpm/storage-ports": "workspace:*",
         "@types/node": "catalog:",
         "typescript": "catalog:",
         "vitest": "catalog:",
