@@ -85,6 +85,7 @@ index.ts → app.ts(handleRequest) ──→ routing/path.ts   경로 정규화
 `packages/protocol-tests`는 npm 프로토콜 fixture 외에 포트의 참조 구현(`/memory`)과 계약 스위트(`/contract`)를 둔다.
 usecase 테스트는 in-memory 구현으로 어댑터를 기다리지 않고, D1·R2 어댑터는 같은 계약 스위트를 통과해야 한다.
 이 두 폴더는 `storage-ports`와 vitest만 import하고, 배포되는 `src`는 가져가지 않는다.
+`createMemoryPorts()`는 in-memory 포트 인스턴스 묶음(`blobs`, `metadata`, `tokens`)을 돌려주며, 키 이름이 `RegistryDeps`·`AuthDeps`와 같아 registry-core·worker·fault-injection 테스트가 공유한다.
 `metadata-d1/src/token-sql.ts`는 운영자 CLI가 쓰는 순수 SQL 문자열 함수이며, 어댑터 조립 규칙(`composition-root-only`)의 유일한 예외다.
 작업 분할과 계약 목록은 [M1 계획](plan/m1.md)을 본다.
 
