@@ -124,6 +124,70 @@ describe("token create 실패 안내와 --subject", () => {
   });
 });
 
+describe("--database / --config 검증", () => {
+  async function run(argv: string[], h: ReturnType<typeof harness>) {
+    const program = new Command().exitOverride();
+    registerToken(program, h.deps);
+    process.exitCode = undefined;
+    await program.parseAsync(["token", ...argv], { from: "user" });
+    const code = process.exitCode ?? 0;
+    process.exitCode = undefined;
+    return code;
+  }
+
+  it.each(["-x", "--remote", "--file=/etc/passwd", "", "a b", "a;b"])(
+    "create/list/revoke는 --database %j 를 거부한다",
+    async (database) => {
+      for (const call of [
+        (h: ReturnType<typeof harness>) => createToken({ label: "ci", database }, h.deps),
+        (h: ReturnType<typeof harness>) => listTokens({ database }, h.deps),
+        (h: ReturnType<typeof harness>) => revokeTokens({ id: PUBLIC_ID, database }, h.deps),
+      ]) {
+        const h = harness();
+        expect(await call(h)).toBe(1);
+        expect(h.calls).toHaveLength(0);
+        expect(h.out()).toBe("");
+        expect(h.err()).toContain("--database");
+      }
+    },
+  );
+
+  it.each(["DB", "minpm-db", "minpm_db", "123e4567-e89b-12d3-a456-426614174000"])(
+    "--database %s 는 통과한다",
+    async (database) => {
+      const h = harness();
+      expect(await createToken({ label: "ci", database }, h.deps)).toBe(0);
+      expect(h.calls[0]?.[2]).toBe(database);
+    },
+  );
+
+  it("--config가 -로 시작하면 거부하고 정상 경로는 통과한다", async () => {
+    for (const config of ["-c", "--remote", "-"]) {
+      const h = harness();
+      expect(await listTokens({ config }, h.deps)).toBe(1);
+      expect(await createToken({ label: "ci", config }, h.deps)).toBe(1);
+      expect(await revokeTokens({ id: PUBLIC_ID, config }, h.deps)).toBe(1);
+      expect(h.calls).toHaveLength(0);
+      expect(h.err()).toContain("./");
+    }
+    const good = harness({}, { stdout: json(ok([])) });
+    expect(await listTokens({ config: "./wrangler.jsonc" }, good.deps)).toBe(0);
+    expect(good.calls[0]).toContain("./wrangler.jsonc");
+  });
+
+  it("commander는 --database -x 도 --database=-x 도 값으로 받으며 둘 다 검증에서 거부된다", async () => {
+    for (const argv of [
+      ["list", "--database", "-x"],
+      ["list", "--database=-x"],
+      ["revoke", "id1", "--database", "--remote"],
+    ]) {
+      const h = harness();
+      expect(await run(argv, h)).toBe(1);
+      expect(h.calls).toHaveLength(0);
+    }
+  });
+});
+
 describe("relativeTime 경계", () => {
   const at = (ms: number) => relativeTime(new Date(NOW.getTime() + ms), NOW);
   it("정확히 같거나 ±1ms는 1분 미만 표기이고 같으면 expired다", () => {

@@ -64,8 +64,20 @@ interface RevokeOptions extends TargetOptions {
   subject?: string;
 }
 
+// `-`로 시작하는 값은 wrangler가 옵션으로 해석할 수 있어 database는 식별자 형태만, config는 `-` 시작만 거부한다.
+const DATABASE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
+
 function targetOf(options: TargetOptions): D1Target {
-  return { database: options.database ?? DEFAULT_DATABASE, config: options.config, local: options.local === true };
+  const database = options.database ?? DEFAULT_DATABASE;
+  if (!DATABASE_NAME.test(database)) {
+    throw new CliError(
+      "--database must be a D1 database name, binding or id (letters, digits, '_' and '-', not starting with '-').",
+    );
+  }
+  if (options.config?.startsWith("-")) {
+    throw new CliError("--config must not start with '-'. Prefix relative paths with ./");
+  }
+  return { database, config: options.config, local: options.local === true };
 }
 
 /** 오류를 `minpm token <name>: 메시지`로 출력하고 종료 코드 1로 바꾼다. 토큰 원문은 이 경로에 들어오지 않는다. */
@@ -132,6 +144,7 @@ function parseScopes(scopes: string[] | undefined): string[] | null {
 /** 토큰을 로컬에서 만들고 해시만 D1에 쓴다. 원문은 D1 쓰기가 성공한 뒤에만 stdout에 한 줄로 낸다. */
 export async function createToken(options: CreateOptions, deps: TokenCommandDeps): Promise<number> {
   return guarded("create", deps, async () => {
+    const target = targetOf(options);
     const label = options.label.trim();
     if (label === "") throw new CliError("--label must not be empty.");
     const permission = options.permission ?? "read";
@@ -158,7 +171,7 @@ export async function createToken(options: CreateOptions, deps: TokenCommandDeps
     };
     const sql = buildSql(() => insertTokenSql(record));
     try {
-      await executeD1(deps.runWrangler, targetOf(options), sql);
+      await executeD1(deps.runWrangler, target, sql);
     } catch (error) {
       // 프로세스를 시작하지 못했다면 아무것도 쓰이지 않았으므로 안내 없이 그대로 알린다.
       if (error instanceof WranglerNotStartedError) throw error;
@@ -215,7 +228,8 @@ function scopesCell(value: unknown): { permission: string; scopes: string } {
 /** 해시가 아닌 알려진 열만 골라 표로 낸다. */
 export async function listTokens(options: TargetOptions, deps: TokenCommandDeps): Promise<number> {
   return guarded("list", deps, async () => {
-    const [result] = await executeD1(deps.runWrangler, targetOf(options), buildSql(listTokensSql));
+    const target = targetOf(options);
+    const [result] = await executeD1(deps.runWrangler, target, buildSql(listTokensSql));
     const rows = result?.results ?? [];
     if (rows.length === 0) {
       deps.stdout("No tokens.\n");
@@ -263,6 +277,7 @@ function revokedIds(results: Awaited<ReturnType<typeof executeD1>>): string[] {
 
 export async function revokeTokens(options: RevokeOptions, deps: TokenCommandDeps): Promise<number> {
   return guarded("revoke", deps, async () => {
+    const target = targetOf(options);
     const hasId = options.id !== undefined;
     const subject = parseSubject(options.subject);
     const hasSubject = subject !== undefined;
@@ -272,7 +287,7 @@ export async function revokeTokens(options: RevokeOptions, deps: TokenCommandDep
     const sql = buildSql(() =>
       hasId ? revokeTokenSql(options.id as string, now) : revokeTokensBySubjectSql(subject as string, now),
     );
-    const ids = revokedIds(await executeD1(deps.runWrangler, targetOf(options), sql));
+    const ids = revokedIds(await executeD1(deps.runWrangler, target, sql));
     if (ids.length === 0) {
       deps.stderr("minpm token revoke: no matching unrevoked token.\n");
       return 1;
