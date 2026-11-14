@@ -27,7 +27,7 @@
 
 ### URL 규칙: npm 레지스트리 표준을 따른다
 
-- **레지스트리 주소는 운영자가 정한다.** 셀프 호스팅이므로 호스트와 하위 경로를 `wrangler.jsonc`의 `REGISTRY_URL`로 지정한다
+- **레지스트리 주소는 운영자가 정한다.** 셀프 호스팅이므로 호스트와 하위 경로를 배포 프로젝트 `wrangler.jsonc`의 `REGISTRY_URL`로 지정한다
   (예: `https://npm.example.com/`, `https://example.com/npm/`). 비우면 요청 origin을 쓴다.
 - **레지스트리 안의 경로는 registry.npmjs.org와 같다.**
 
@@ -64,7 +64,7 @@
 
 ## 운영
 
-- [배포](operations/deploy.md)
+- [배포](operations/deploy.md) — 별도 배포 프로젝트, 바인딩 계약, 첫 배포
 - [백업](operations/backup.md)
 - [복원·이전](operations/restore.md)
 - [업그레이드](operations/upgrade.md)
