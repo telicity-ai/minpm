@@ -36,10 +36,18 @@ export function envWithoutPepper(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /** shell 없이 인자 배열로 wrangler를 실행한다(셸 주입 차단). */
-export const runWranglerProcess: RunWrangler = (args) => {
-  const executable = findLocalWrangler(process.cwd()) ?? "wrangler";
+export function runWranglerProcess(
+  args: string[],
+  options: { cwd?: string; env?: NodeJS.ProcessEnv } = {},
+): Promise<WranglerResult> {
+  const cwd = options.cwd ?? process.cwd();
+  const executable = findLocalWrangler(cwd) ?? "wrangler";
   return new Promise((resolvePromise, reject) => {
-    const child = spawn(executable, args, { env: envWithoutPepper(process.env), stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(executable, args, {
+      cwd,
+      env: envWithoutPepper(options.env ?? process.env),
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
@@ -61,7 +69,7 @@ export const runWranglerProcess: RunWrangler = (args) => {
       });
     });
   });
-};
+}
 
 export interface D1Target {
   database: string;
