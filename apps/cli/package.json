@@ -21,6 +21,7 @@
     "commander": "catalog:"
   },
   "devDependencies": {
+    "@minpm/metadata-d1": "workspace:*",
     "@minpm/registry-core": "workspace:*",
     "@types/node": "catalog:",
     "tsdown": "catalog:",

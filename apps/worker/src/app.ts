@@ -1,4 +1,4 @@
-import { createRegistryDeps } from "./deps.ts";
+import { createAuthDeps, createRegistryDeps } from "./deps.ts";
 import { errorResponse } from "./http.ts";
 import { resolveRegistryBase, stripBasePath } from "./registry-url.ts";
 import { routes } from "./routes/index.ts";
@@ -31,10 +31,15 @@ export function createHandler(app: RegistryApp) {
 }
 
 export const handleRequest = createHandler(
-  createApp(routes, (bindings, request) => ({
-    request,
-    env: bindings.env,
-    deps: createRegistryDeps(bindings.env),
-    registryUrl: bindings.registryUrl,
-  })),
+  createApp(
+    routes,
+    (bindings) => createAuthDeps(bindings.env),
+    (bindings, request, principal) => ({
+      request,
+      env: bindings.env,
+      deps: createRegistryDeps(bindings.env),
+      principal,
+      registryUrl: bindings.registryUrl,
+    }),
+  ),
 );

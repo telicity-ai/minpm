@@ -11,6 +11,14 @@ export interface TokenScopes {
   packageScopes?: string[];
 }
 
+/** 인증을 통과한 호출자. 토큰 원문·해시는 담지 않는다. 로그에는 `tokenId`(공개 식별자)만 남긴다. */
+export interface Principal {
+  tokenId: string;
+  /** `/-/whoami`의 `username`으로 돌려준다. */
+  label: string | null;
+  scopes: TokenScopes;
+}
+
 export function hasPermission(granted: Permission, required: Permission): boolean {
   return RANK[granted] >= RANK[required];
 }
@@ -28,5 +36,18 @@ export function isInScope(pkg: PackageName, packageScopes: readonly string[] | u
   return pkg.scope !== null && packageScopes.includes(pkg.scope);
 }
 
-// TODO(M1): Bearer 토큰 검증 — prefix 조회 + pepper keyed hash의 시간 일정 비교 (§6.1)
+/**
+ * 인증된 호출자가 이 라우트를 쓸 수 있는지 판정한다 (INV-4의 권한 단계).
+ * 라우트가 패키지를 다루지 않으면 pkg는 null이고 권한 수준만 본다.
+ */
+export function checkAccess(principal: Principal, required: Permission, pkg: PackageName | null): "ok" | "forbidden" {
+  if (!hasPermission(principal.scopes.permission, required)) {
+    return "forbidden";
+  }
+  if (pkg !== null && !isInScope(pkg, principal.scopes.packageScopes)) {
+    return "forbidden";
+  }
+  return "ok";
+}
+
 // TODO(P1): reserved private scope / npmjs proxy 라우팅 정책 (§7.1)

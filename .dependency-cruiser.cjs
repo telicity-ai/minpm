@@ -21,6 +21,8 @@ const PORTS = "^packages/storage-ports/src/";
 const ADAPTERS = "^packages/(storage-r2|metadata-d1)/";
 const WORKER_SRC = "^apps/worker/src/";
 const TESTS = "(^|/)test/";
+const TOKEN_SQL = "^packages/metadata-d1/src/token-sql\\.ts$";
+const TEST_SUPPORT = "^packages/protocol-tests/src/(memory|contract)/";
 
 module.exports = {
   forbidden: [
@@ -81,7 +83,24 @@ module.exports = {
         "다른 곳에서 R2/D1 어댑터를 import하면 usecases가 저장소에 묶인다.",
       severity: "error",
       from: { pathNot: ["^apps/worker/src/deps\\.ts$", ADAPTERS, TESTS] },
-      to: { path: ADAPTERS },
+      // token-sql은 운영자 CLI가 `@minpm/metadata-d1/token-sql`로 가져가는 순수 SQL 문자열 함수다. 어댑터 클래스가 아니다.
+      to: { path: ADAPTERS, pathNot: TOKEN_SQL },
+    },
+    {
+      name: "test-support-uses-ports-only",
+      comment:
+        "protocol-tests의 in-memory 구현과 계약 스위트는 포트(storage-ports)와 vitest만 안다. registry-core나 어댑터를 알면 " +
+        "usecase 테스트와 어댑터 테스트가 서로 순환하고, 계약이 구현에 끌려간다.",
+      severity: "error",
+      from: { path: TEST_SUPPORT },
+      to: { pathNot: [TEST_SUPPORT, PORTS, "node_modules/vitest/", "node_modules/@vitest/"] },
+    },
+    {
+      name: "production-must-not-import-test-support",
+      comment: "in-memory 구현과 계약 스위트는 테스트 지원용이다. 배포되는 src가 가져가면 안 된다.",
+      severity: "error",
+      from: { path: "^(apps|packages)/[^/]+/src/", pathNot: TEST_SUPPORT },
+      to: { path: TEST_SUPPORT },
     },
 
     // ── apps/worker 내부 ───────────────────────────────────────────────────

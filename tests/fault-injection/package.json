@@ -10,6 +10,9 @@
     "test": "vitest run"
   },
   "devDependencies": {
+    "@minpm/protocol-tests": "workspace:*",
+    "@minpm/registry-core": "workspace:*",
+    "@minpm/storage-ports": "workspace:*",
     "@types/node": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

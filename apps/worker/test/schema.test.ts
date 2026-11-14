@@ -45,6 +45,28 @@ describe("D1 schema (§3.2)", () => {
     await expect(reserve.bind("r2").run()).rejects.toThrow(/UNIQUE/);
   });
 
+  it("tokens는 public_id로 조회하고, 같은 public_id를 두 번 발급할 수 없다 (ADR-06)", async () => {
+    const insert = env.DB.prepare(
+      `INSERT INTO tokens (public_id, token_hash, label, subject, issued_via, scopes_json, expires_at, created_at)
+       VALUES (?1, 'h', 'ci', 'ops@example.com', 'cli', '{"permission":"read"}', ?2, ?3)`,
+    );
+    await env.DB.prepare("DELETE FROM tokens").run();
+    await insert.bind("abcdefghijklmnop", NOW + 1000, NOW).run();
+    await expect(insert.bind("abcdefghijklmnop", NOW + 1000, NOW).run()).rejects.toThrow(/UNIQUE/);
+  });
+
+  it("tokens: 만료 없는 토큰과 알 수 없는 발급 경로는 만들 수 없다 (ADR-06 §4)", async () => {
+    const insert = (expires: number | null, via: string) =>
+      env.DB.prepare(
+        `INSERT INTO tokens (public_id, token_hash, issued_via, scopes_json, expires_at, created_at)
+         VALUES (?1, 'h', ?2, '{"permission":"read"}', ?3, ?4)`,
+      )
+        .bind(crypto.randomUUID(), via, expires, NOW)
+        .run();
+    await expect(insert(null, "cli")).rejects.toThrow(/NOT NULL/);
+    await expect(insert(NOW + 1, "email")).rejects.toThrow(/CHECK/);
+  });
+
   it("INV-2: blob 정보가 없는 버전은 AVAILABLE이 될 수 없다", async () => {
     await expect(
       env.DB.prepare("INSERT INTO versions (package_id, version, status) VALUES (1, '1.0.0', 'AVAILABLE')").run(),

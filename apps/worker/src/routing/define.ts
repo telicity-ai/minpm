@@ -1,4 +1,13 @@
-import { type PackageName, type Permission, parsePackageName, RegistryError } from "@minpm/registry-core";
+import {
+  type AuthDeps,
+  authenticate,
+  checkAccess,
+  type PackageName,
+  type Permission,
+  type Principal,
+  parsePackageName,
+  RegistryError,
+} from "@minpm/registry-core";
 import { type Context, Hono } from "hono";
 import type { RequestContext } from "../context.ts";
 import { errorResponse } from "../http.ts";
@@ -16,8 +25,21 @@ type AppEnv = { Bindings: RequestBindings };
 
 export type RegistryApp = Hono<AppEnv>;
 
-/** 요청마다 RequestContext를 만든다. 구체 어댑터 조립은 composition root(`deps.ts`)의 몫이라 밖에서 받는다. */
-export type ContextFactory = (bindings: RequestBindings, request: Request) => RequestContext;
+/**
+ * 인증에 필요한 포트(토큰 저장소, pepper)만 만든다. 패키지 데이터 어댑터(R2/D1 패키지 테이블)는 만들지 않는다 (INV-4).
+ * 구체 어댑터 조립은 composition root(`deps.ts`)의 몫이라 밖에서 받는다.
+ */
+export type AuthFactory = (bindings: RequestBindings) => AuthDeps;
+
+/**
+ * 인증과 권한 검사를 통과한 뒤에만 호출한다. principal은 `permission: null` 라우트에서 null이다.
+ * 패키지 데이터 어댑터는 여기서 처음 만든다.
+ */
+export type ContextFactory = (
+  bindings: RequestBindings,
+  request: Request,
+  principal: Principal | null,
+) => RequestContext;
 
 type Reply = Response | Promise<Response>;
 
@@ -48,9 +70,10 @@ export type RouteDef =
  * 라우트 선언으로 Hono 앱을 만든다. 컨트롤러 계층이다.
  *
  * 메서드가 맞지 않는 요청은 같은 경로의 다른 라우트가 있으면 405(Allow 포함), 없으면 404다.
- * 처리 순서는 메서드 → 이름 검증(400) → 인증(INV-4) → 핸들러다.
+ * 처리 순서는 메서드 → 이름 검증(400) → 인증(401, AuthStore만 읽음) → 권한·scope(403)
+ * → RequestContext 생성(패키지 데이터 어댑터) → 핸들러다 (INV-4).
  */
-export function createApp(defs: readonly RouteDef[], makeContext: ContextFactory): RegistryApp {
+export function createApp(defs: readonly RouteDef[], makeAuth: AuthFactory, makeContext: ContextFactory): RegistryApp {
   const app = new Hono<AppEnv>({ getPath: (_request, options) => options?.env?.routingPath ?? "/" });
 
   const allowByPath = new Map<string, string[]>();
@@ -62,7 +85,7 @@ export function createApp(defs: readonly RouteDef[], makeContext: ContextFactory
 
   for (const def of defs) {
     const allow = allowByPath.get(def.path) ?? [];
-    app.on(def.method, def.path, (c) => serve(def, allow, c, makeContext));
+    app.on(def.method, def.path, (c) => serve(def, allow, c, makeAuth, makeContext));
   }
   // 위 라우트에서 처리되지 않은 메서드
   for (const [path, allow] of allowByPath) {
@@ -82,6 +105,7 @@ async function serve(
   def: RouteDef,
   allow: readonly string[],
   c: Context<AppEnv>,
+  makeAuth: AuthFactory,
   makeContext: ContextFactory,
 ): Promise<Response> {
   const request = c.req.raw;
@@ -100,14 +124,22 @@ async function serve(
     pkg = parsed.value;
   }
 
-  if (def.permission !== null) {
-    // INV-4: 토큰 검증을 통과하기 전에는 R2/D1을 조회하지 않는다.
-    // TODO(M1): Bearer 토큰 검증 (§6.1). 그 전까지 보호 라우트는 모두 닫아 둔다.
-    return errorResponse(501, "authentication is not implemented yet");
-  }
-
   try {
-    const ctx = makeContext(c.env, request);
+    let principal: Principal | null = null;
+    if (def.permission !== null) {
+      // INV-4: 토큰 검증을 통과하기 전에는 패키지 데이터(R2, D1 패키지 테이블)에 닿지 않는다.
+      // 인증은 AuthStore만 읽는다. 실패 이유(헤더 없음, 형식, 모르는 id, 해시, 만료, 회수)는 구분하지 않는다 (ADR-06 §2).
+      // authenticate가 던지면(미구현 501 포함) 아래 catch에서 닫힌다 (fail-closed).
+      const auth = await authenticate(makeAuth(c.env), request.headers.get("authorization"));
+      if (!auth.ok) {
+        return errorResponse(401, "unauthorized", { "www-authenticate": 'Bearer realm="minpm"' });
+      }
+      if (checkAccess(auth.principal, def.permission, pkg) !== "ok") {
+        return errorResponse(403, "forbidden");
+      }
+      principal = auth.principal;
+    }
+    const ctx = makeContext(c.env, request, principal);
     return await (def.package === null ? def.handle(ctx) : def.handle(ctx, pkg as PackageName, (key) => param(c, key)));
   } catch (error) {
     if (error instanceof RegistryError) {

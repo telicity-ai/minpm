@@ -1,5 +1,17 @@
+export type {
+  AuthStore,
+  TokenIssuedVia,
+  TokenPermission,
+  TokenRecord,
+} from "./auth-store.ts";
 export type { BlobAttrs, BlobHead, BlobStore, ByteRange, PutResult, StoredBlob } from "./blob-store.ts";
-export { ReservationLostError, VersionConflictError } from "./errors.ts";
+export {
+  BlobIntegrityError,
+  PackageNotFoundError,
+  ReservationLostError,
+  VersionConflictError,
+  VersionNotAvailableError,
+} from "./errors.ts";
 export type {
   BlobRef,
   MetadataStore,
