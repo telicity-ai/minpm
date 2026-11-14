@@ -25,6 +25,7 @@
         "commander": "catalog:",
       },
       "devDependencies": {
+        "@minpm/metadata-d1": "workspace:*",
         "@minpm/registry-core": "workspace:*",
         "@types/node": "catalog:",
         "tsdown": "catalog:",
@@ -45,6 +46,7 @@
       "devDependencies": {
         "@cloudflare/vitest-plugin": "catalog:",
         "@cloudflare/workers-types": "catalog:",
+        "@minpm/protocol-tests": "workspace:*",
         "typescript": "catalog:",
         "vitest": "catalog:",
         "wrangler": "catalog:",
@@ -65,10 +67,13 @@
     "packages/protocol-tests": {
       "name": "@minpm/protocol-tests",
       "version": "0.0.0",
+      "dependencies": {
+        "@minpm/storage-ports": "workspace:*",
+        "vitest": "catalog:",
+      },
       "devDependencies": {
         "@types/node": "catalog:",
         "typescript": "catalog:",
-        "vitest": "catalog:",
       },
     },
     "packages/registry-core": {
@@ -79,6 +84,7 @@
         "validate-npm-package-name": "catalog:",
       },
       "devDependencies": {
+        "@minpm/protocol-tests": "workspace:*",
         "@types/validate-npm-package-name": "catalog:",
         "typescript": "catalog:",
         "vitest": "catalog:",
