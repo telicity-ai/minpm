@@ -40,6 +40,30 @@ describe("D1AuthStore (D1 고유)", () => {
     expect((await store().findTokenByPublicId(record.publicId))?.packageScopes).toEqual([]);
   });
 
+  describe("token_hash는 소문자 hex 64자 문자열 그대로 보존된다", () => {
+    it.each([
+      ["숫자와 a-f가 섞인 실제 모양", "0123456789abcdef".repeat(4)],
+      ["f만 64자", "f".repeat(64)],
+      ["지수 표기 숫자처럼 보이는 문자열", `1e${"5".repeat(62)}`],
+      ["앞자리 0이 사라지면 안 되는 값", `${"0".repeat(63)}1`],
+    ])("%s", async (_name, tokenHash) => {
+      const record = sampleTokenRecord({ tokenHash });
+      await env.DB.exec(insertTokenSql(record));
+
+      const found = await store().findTokenByPublicId(record.publicId);
+      expect(found?.tokenHash).toBe(tokenHash);
+
+      const row = await env.DB.prepare(
+        "SELECT typeof(token_hash) AS t, length(token_hash) AS n, token_hash FROM tokens WHERE public_id = ?1",
+      )
+        .bind(record.publicId)
+        .first<{ t: string; n: number; token_hash: string }>();
+      expect(row?.t).toBe("text");
+      expect(row?.n).toBe(64);
+      expect(row?.token_hash).toBe(tokenHash);
+    });
+  });
+
   it("revokeTokenSql: 미회수만 채우고, 회수된 것·다른 토큰은 건드리지 않는다", async () => {
     const target = sampleTokenRecord();
     const already = sampleTokenRecord({ revokedAt: new Date("2026-01-02T00:00:00.000Z") });
