@@ -23,7 +23,9 @@ export interface ValidatedPublish {
 const MAX_UNPACKED_TARBALL_BYTES = 16 * MAX_TARBALL_BYTES;
 const MAX_TARBALL_ENTRIES = 20_000;
 /** pax·GNU long name 같은 메타 엔트리 본문 상한 */
-const MAX_META_ENTRY_BYTES = 1024 * 1024;
+const MAX_META_ENTRY_BYTES = 16 * 1024;
+/** tarball 전체에서 메타 엔트리(`x`·`L`·`g`) 본문이 차지할 수 있는 합계 */
+const MAX_META_TOTAL_BYTES = 4 * 1024 * 1024;
 /** 엔트리 경로(ustar·pax `path`·GNU long name)의 최대 바이트 수. 메타 엔트리가 메모리에 쌓이는 양을 제한한다. */
 const MAX_ENTRY_PATH_BYTES = 4096;
 const MAX_DIST_TAG_LENGTH = 256;
@@ -283,7 +285,10 @@ class TarScanner {
   private padding = 0;
   /** 본문을 모아야 하는 메타 엔트리(`x`, `L`)이면 그 종류 */
   private collecting: "x" | "L" | "g" | null = null;
-  private collected: Uint8Array[] = [];
+  /** 메타 엔트리 본문 버퍼. 헤더의 size만큼 한 번만 할당하고 직접 채운다. */
+  private metaBuf = new Uint8Array(0);
+  private metaFill = 0;
+  private metaTotal = 0;
   /** 다음 엔트리에 적용될 pax `path`·GNU long name 후보. 모두 안전 경로 검사를 거친다. */
   private pendingPaths: string[] = [];
   /** 다음 실제 엔트리 앞에 이미 나온 메타 엔트리. 종류마다 최대 1개만 허용하므로 pendingPaths는 최대 2개(각 4096바이트)다. */
@@ -319,7 +324,8 @@ class TarScanner {
       } else if (this.state === "body") {
         const take = Math.min(this.remaining, chunk.length - pos);
         if (this.collecting) {
-          this.collected.push(chunk.slice(pos, pos + take));
+          this.metaBuf.set(chunk.subarray(pos, pos + take), this.metaFill);
+          this.metaFill += take;
         }
         this.remaining -= take;
         pos += take;
@@ -372,6 +378,10 @@ class TarScanner {
       if (size > MAX_META_ENTRY_BYTES || (type === "L" && size > MAX_ENTRY_PATH_BYTES + 1)) {
         throw badRequest("tarball has an oversized tar metadata entry");
       }
+      this.metaTotal += size;
+      if (this.metaTotal > MAX_META_TOTAL_BYTES) {
+        throw badRequest("tarball has too much tar metadata");
+      }
       if (++this.entries > MAX_TARBALL_ENTRIES) {
         throw badRequest("tarball has too many entries");
       }
@@ -388,7 +398,8 @@ class TarScanner {
         this.seenLongName = true;
       }
       this.collecting = type;
-      this.collected = [];
+      this.metaBuf = new Uint8Array(size);
+      this.metaFill = 0;
       this.enterBody(size);
       return;
     }
@@ -437,7 +448,7 @@ class TarScanner {
 
   private finishBody(): void {
     if (this.collecting) {
-      const data = concat(this.collected);
+      const data = this.metaBuf;
       if (this.collecting === "L") {
         const end = data.indexOf(0);
         this.pendingPaths.push(decode(end === -1 ? data : data.subarray(0, end)));
@@ -445,28 +456,43 @@ class TarScanner {
         this.applyPax(data, this.collecting === "g");
       }
       this.collecting = null;
-      this.collected = [];
+      this.metaBuf = new Uint8Array(0);
     }
     this.state = this.padding > 0 ? "padding" : "header";
   }
 
-  /** pax 레코드(`<len> <key>=<value>\n`)에서 다음 엔트리의 path·size를 꺼낸다. */
+  /**
+   * pax 레코드(`<len> <key>=<value>\n`)에서 다음 엔트리의 path·size를 꺼낸다.
+   * 길이·키는 바이트에서 읽고, 쓰는 값(`path`, `size`)만 디코드한다. 레코드마다 문자열을 만들지 않는다.
+   */
   private applyPax(data: Uint8Array, global: boolean): void {
     let pos = 0;
     while (pos < data.length) {
-      const space = data.indexOf(0x20, pos);
-      const lenText = space === -1 ? "" : decode(data.subarray(pos, space));
-      const length = /^[1-9]\d*$/.test(lenText) ? Number(lenText) : 0;
-      if (length === 0 || pos + length > data.length || data[pos + length - 1] !== 0x0a) {
+      let digits = pos;
+      let length = 0;
+      while (digits < data.length && data[digits] !== 0x20) {
+        const d = (data[digits] as number) - 0x30;
+        // 본문이 16 KiB 이하라 레코드 길이는 6자리를 넘을 수 없다.
+        if (d < 0 || d > 9 || digits - pos >= 6) {
+          throw badRequest("tarball has a malformed pax header");
+        }
+        length = length * 10 + d;
+        digits++;
+      }
+      const end = pos + length;
+      if (digits === pos || digits >= data.length || data[pos] === 0x30 || length === 0 || end > data.length) {
         throw badRequest("tarball has a malformed pax header");
       }
-      const record = decode(data.subarray(space + 1, pos + length - 1));
-      const eq = record.indexOf("=");
+      if (data[end - 1] !== 0x0a) {
+        throw badRequest("tarball has a malformed pax header");
+      }
+      const keyStart = digits + 1;
+      const eq = data.subarray(keyStart, end - 1).indexOf(0x3d);
       if (eq === -1) {
         throw badRequest("tarball has a malformed pax header");
       }
-      const key = record.slice(0, eq);
-      const value = record.slice(eq + 1);
+      const key = bytesToAscii(data.subarray(keyStart, keyStart + eq));
+      const value = data.subarray(keyStart + eq + 1, end - 1);
       if (global) {
         // 전역 헤더가 이후 모든 엔트리의 경로·크기를 바꾸면 검사기와 추출기가 갈릴 수 있다.
         if (key === "path" || key === "linkpath" || key === "size") {
@@ -477,21 +503,22 @@ class TarScanner {
           throw badRequest("tarball has a malformed pax header");
         }
         if (value.length > MAX_ENTRY_PATH_BYTES) {
-          throw badRequest("tarball contains an unsafe entry path");
+          throw badRequest("tarball contains an unsafe entry path (too long)");
         }
         this.paxPathSeen = true;
-        this.pendingPaths.push(value);
+        this.pendingPaths.push(decode(value));
       } else if (key === "size") {
         if (this.paxSizeSeen) {
           throw badRequest("tarball has a malformed pax header");
         }
         this.paxSizeSeen = true;
-        if (!/^\d+$/.test(value) || Number(value) > MAX_UNPACKED_TARBALL_BYTES) {
+        const text = value.length <= 16 ? decode(value) : "";
+        if (!/^\d+$/.test(text) || Number(text) > MAX_UNPACKED_TARBALL_BYTES) {
           throw badRequest("tarball has an invalid pax size");
         }
-        this.pendingSize = Number(value);
+        this.pendingSize = Number(text);
       }
-      pos += length;
+      pos = end;
     }
   }
 
@@ -527,14 +554,9 @@ function parseOctal(field: Uint8Array): number | null {
   return match ? Number.parseInt(match[1] as string, 8) : null;
 }
 
-function concat(chunks: Uint8Array[]): Uint8Array {
-  const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
-  let offset = 0;
-  for (const c of chunks) {
-    out.set(c, offset);
-    offset += c.length;
-  }
-  return out;
+/** 키 비교용. 키가 길면(우리가 쓰는 키는 짧다) 디코드하지 않고 빈 문자열로 둔다. */
+function bytesToAscii(bytes: Uint8Array): string {
+  return bytes.length <= 16 ? decode(bytes) : "";
 }
 
 /** 빈 경로, 절대 경로, `..` 세그먼트, NUL, Windows 드라이브 접두를 거부한다. */

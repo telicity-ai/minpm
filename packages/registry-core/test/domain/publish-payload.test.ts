@@ -11,6 +11,7 @@ import {
   gzip,
   longNameBlocks,
   paxEntry,
+  paxFillerEntry,
   sha1Hex,
   sha512Integrity,
   type TarEntry,
@@ -406,7 +407,7 @@ describe("validatePublishPayload: gzip·tar", () => {
     });
   });
 
-  it("pax 메타 엔트리가 상한(1 MiB)을 넘으면 400", async () => {
+  it("pax 메타 엔트리가 상한을 크게 넘으면 400", async () => {
     const tar = new Uint8Array(512 * 3);
     tar.set(tarHeader("PaxHeader", 2 * 1024 * 1024, "x"));
     const body = await buildPublishBody({ name: "@acme/ui", version: "1.0.0", tarball: await gzip(tar) });
@@ -729,5 +730,86 @@ describe("validatePublishPayload: 메타 엔트리 누적 상한", () => {
     body["dist-tags"] = JSON.parse(`{ ${JSON.stringify(tag)}: "1.0.0" }`);
     expect(Object.keys(body["dist-tags"] as object)).toEqual([tag]);
     await rejects(validatePublishPayload(scoped, body), 400, /dist-tag/);
+  });
+});
+
+describe("validatePublishPayload: 메타 본문 크기 상한과 pax 바이트 파싱", () => {
+  const Z = (n: number) => new Uint8Array(n);
+  const rawBody = async (tar: Uint8Array) =>
+    buildPublishBody({ name: "@acme/ui", version: "1.0.0", tarball: await gzip(tar) });
+  const okFile = () => fileBlocks("package/package.json", "{}");
+  const validate = async (tar: Uint8Array) => validatePublishPayload(scoped, await rawBody(tar));
+  /** 레코드 텍스트 그대로 pax 헤더를 만든다(길이 필드도 직접 쓴다). */
+  const rawPax = (text: string, typeflag = "x") => {
+    const data = new TextEncoder().encode(text);
+    const block = new Uint8Array(Math.ceil(data.length / 512) * 512);
+    block.set(data);
+    return concatBytes(tarHeader("PaxHeader", data.length, typeflag), block);
+  };
+  /** 길이 필드가 맞는 pax 레코드 텍스트 */
+  const rec = (body: string) => {
+    const base = body.length + 2;
+    const length =
+      base + String(base).length === base + String(base + 1).length - 1
+        ? base + String(base).length
+        : base + String(base + 1).length;
+    return `${length} ${body}\n`;
+  };
+  const repeat = (unit: Uint8Array, times: number) => concatBytes(...Array.from({ length: times }, () => unit));
+
+  it("작은 레코드로 채운 1 MiB pax 본문 + 파일을 115번 반복하면 400", async () => {
+    const unit = concatBytes(paxFillerEntry(1024 * 1024), fileBlocks("package/a", "x"));
+    await rejects(validate(concatBytes(repeat(unit, 115), Z(1024))), 400, /oversized tar metadata/);
+  });
+
+  it("엔트리별 상한(16 KiB) 이하여도 누적 4 MiB를 넘으면 400, 바로 아래는 통과", async () => {
+    const unit = concatBytes(paxFillerEntry(16 * 1024), fileBlocks("package/a", "x"));
+    await expect(validate(concatBytes(repeat(unit, 255), Z(1024)))).resolves.toBeDefined();
+    await rejects(validate(concatBytes(repeat(unit, 257), Z(1024))), 400, /too much tar metadata/);
+  });
+
+  it("pax·전역 pax 본문은 정확히 16 KiB면 통과, 1바이트 넘으면 400", async () => {
+    for (const flag of ["x", "g"] as const) {
+      await expect(validate(concatBytes(paxFillerEntry(16 * 1024, flag), okFile(), Z(1024)))).resolves.toBeDefined();
+      await rejects(
+        validate(concatBytes(paxFillerEntry(16 * 1024 + 1, flag), okFile(), Z(1024))),
+        400,
+        /oversized tar metadata/,
+      );
+    }
+  });
+
+  it("멀티바이트 UTF-8 path를 바르게 디코드해 경로 검사에 쓴다", async () => {
+    await expect(
+      validate(concatBytes(paxEntry({ path: "package/한글/파일.js" }), fileBlocks("", "x"), Z(1024))),
+    ).resolves.toBeDefined();
+    await rejects(
+      validate(concatBytes(paxEntry({ path: "package/한글/../x" }), fileBlocks("", "x"), Z(1024))),
+      400,
+      /unsafe entry path/,
+    );
+  });
+
+  it("path 뒤에 다른 레코드가 와도, 값에 =가 있어도 읽는다", async () => {
+    const tar = concatBytes(rawPax(rec("path=package/a") + rec("mtime=1.5=2=3")), fileBlocks("", "x"), Z(1024));
+    await expect(validate(tar)).resolves.toBeDefined();
+    const bad = concatBytes(rawPax(rec("path=../x") + rec("mtime=1.5=2=3")), fileBlocks("", "x"), Z(1024));
+    await rejects(validate(bad), 400, /unsafe entry path/);
+  });
+
+  it.each([
+    ["길이가 실제보다 짧다", "5 path=package/a\n"],
+    ["길이가 실제보다 길다", "99 path=package/a\n"],
+    ["길이가 숫자가 아니다", "x8 path=package/a\n"],
+    ["길이에 선행 0", "018 path=package/a\n"],
+    ["길이 필드가 없다", " path=package/a\n"],
+    ["= 가 없다", "14 pathpackage\n"],
+    ["개행이 없다", "17 path=package/ab"],
+  ])("레코드 형식 오류(%s)는 400", async (_label, text) => {
+    await rejects(validate(concatBytes(rawPax(text), okFile(), Z(1024))), 400, /malformed pax header/);
+  });
+
+  it("pax size 값이 숫자가 아니면 400", async () => {
+    await rejects(validate(concatBytes(paxEntry({ size: "12x" }), okFile(), Z(1024))), 400, /invalid pax size/);
   });
 });

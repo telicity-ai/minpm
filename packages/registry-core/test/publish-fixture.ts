@@ -63,6 +63,27 @@ export function paxEntry(records: Record<string, string>, typeflag: "x" | "g" = 
   return join([tarHeader("PaxHeader", data.length, typeflag), padded(data)]);
 }
 
+/**
+ * 작은 레코드(`comment=xxx`)로 본문을 정확히 `bodyBytes` 바이트 채운 pax(`x`/`g`) 엔트리.
+ * 메타 엔트리 크기 상한과 누적 상한을 시험할 때 쓴다. `bodyBytes`는 20 이상이어야 한다.
+ */
+export function paxFillerEntry(bodyBytes: number, typeflag: "x" | "g" = "x"): Uint8Array {
+  const record = (length: number) => {
+    const prefix = `${length} comment=`;
+    return encoder.encode(`${prefix}${"x".repeat(length - prefix.length - 1)}\n`);
+  };
+  const parts: Uint8Array[] = [];
+  let remaining = bodyBytes;
+  while (remaining > 0) {
+    // 마지막 레코드가 20바이트보다 작아지지 않게 남은 양에 따라 길이를 정한다.
+    const length = remaining >= 140 ? 100 : remaining;
+    parts.push(record(length));
+    remaining -= length;
+  }
+  const data = join(parts);
+  return join([tarHeader("PaxHeader", data.length, typeflag), padded(data)]);
+}
+
 /** GNU long name(`L`) 헤더 블록과 본문. 본문은 `name` + NUL이다. */
 export function longNameBlocks(name: string): Uint8Array {
   const data = encoder.encode(`${name}\0`);
