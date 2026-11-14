@@ -1,5 +1,10 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreDependencies": ["@swc/core"],
-  "ignoreFiles": ["examples/**"]
+  "ignoreFiles": ["examples/**"],
+  "workspaces": {
+    "tests/fault-injection": {
+      "ignoreDependencies": ["@minpm/protocol-tests", "@minpm/registry-core", "@minpm/storage-ports"]
+    }
+  }
 }
