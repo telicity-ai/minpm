@@ -79,18 +79,39 @@
 
 ## 첫 배포 (수동, v0.1)
 
-배포 프로젝트 디렉터리에서 실행한다.
+배포 프로젝트 디렉터리에서 한 단계씩 실행한다. 블록을 한꺼번에 붙여 넣지 않는다.
+
+**1. 설치와 로그인**
 
 ```sh
 bun install                                        # 또는 npm install
 bunx wrangler login
-# secrets.required의 TOKEN_PEPPER가 없으면 새 Worker는 배포되지 않는다. 첫 배포에 함께 올린다.
+```
+
+**2. D1을 만들고 migration을 적용한다.** route가 열리기 전에 스키마를 먼저 만든다.
+배포보다 먼저 하지 않으면 첫 배포부터 migration까지 Worker가 테이블 없는 D1로 요청과 cron을 처리한다.
+
+```sh
+bunx wrangler d1 create minpm-metadata --no-update-config   # wrangler.jsonc의 database_name과 같은 이름
+bunx wrangler d1 migrations apply DB --remote               # database_id가 없으면 database_name으로 찾는다
+```
+
+`wrangler.jsonc`에 `database_id`를 적지 않아도 된다. `wrangler deploy`는 같은 `database_name`의 D1이 있으면 새로 만들지 않고 연결한다.
+
+**3. `TOKEN_PEPPER`를 만들고 비밀 저장소에 보관한다.** `secrets.required`의 secret이 없으면 새 Worker는 배포되지 않으므로
+첫 배포에 함께 올린다. Cloudflare secret은 다시 읽을 수 없으므로 **다음 단계로 넘어가기 전에** 이 값을 비밀 저장소에 옮긴다.
+
+```sh
 secrets="$(mktemp)"
 printf 'TOKEN_PEPPER=%s\n' "$(openssl rand -hex 32)" > "$secrets"
-bunx wrangler deploy --secrets-file "$secrets"     # database_id를 생략한 D1·R2는 자동 프로비저닝
-# 지우기 전에 TOKEN_PEPPER 값을 비밀 저장소에 옮겨 둔다 (아래 참고)
+cat "$secrets"                                     # 이 값을 비밀 저장소에 옮긴다
+```
+
+**4. 배포한다.** 보관을 마친 뒤 같은 셸에서 실행한다.
+
+```sh
+bunx wrangler deploy --secrets-file "$secrets"     # D1은 2에서 만든 것에 연결, R2 bucket은 없으면 만든다
 rm "$secrets"
-bunx wrangler d1 migrations apply DB --remote      # database_id가 없으면 database_name으로 찾는다
 curl https://npm.example.com/-/ping
 ```
 
@@ -109,9 +130,12 @@ minpm 버전을 올리는 절차는 [업그레이드](upgrade.md)에 있다.
 cd apps/worker
 bun run wrangler deploy --dry-run --outdir dist    # 계정 없이 설정과 번들 확인 (CI와 같다)
 bun run wrangler login
-bun run wrangler deploy --secrets-file <TOKEN_PEPPER=... 한 줄이 든 파일>   # 첫 시험 배포
+bun run wrangler d1 create minpm-metadata --no-update-config
 bun run wrangler d1 migrations apply DB --remote
+bun run wrangler deploy --secrets-file <TOKEN_PEPPER=... 한 줄이 든 파일>   # 첫 시험 배포
 ```
+
+순서는 위 첫 배포와 같다. migration을 먼저 적용하고, pepper는 파일을 지우기 전에 보관한다.
 
 ## 확인할 것
 
