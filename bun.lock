@@ -115,8 +115,10 @@
       "version": "0.0.0",
       "devDependencies": {
         "@types/node": "catalog:",
+        "tsx": "catalog:",
         "typescript": "catalog:",
         "vitest": "catalog:",
+        "wrangler": "catalog:",
       },
     },
     "tests/fault-injection": {
