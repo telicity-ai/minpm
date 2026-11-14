@@ -1,6 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { handleRequest } from "../src/app.ts";
+import { createAuthApp } from "./support/auth-fixture.ts";
 
 const BASE = "https://registry.test";
 
@@ -17,9 +18,18 @@ describe("worker", () => {
     ["GET", "/@acme/ui/-/ui-1.0.0.tgz"],
     ["PUT", "/@acme%2fui"],
     ["GET", "/-/package/@acme%2fui/dist-tags"],
-  ])("인증이 구현되기 전에는 보호 라우트 %s %s를 닫아 둔다", async (method, path) => {
+    ["GET", "/-/whoami"],
+  ])("토큰이 없으면 보호 라우트 %s %s는 401", async (method, path) => {
     const res = await exports.default.fetch(`${BASE}${path}`, { method });
-    expect(res.status).toBe(501);
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toMatch(/^Bearer/);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+  });
+
+  it.each(["Bearer not-a-token", "Basic abc"])("형식이 틀린 Authorization(%s)은 401", async (authorization) => {
+    const res = await exports.default.fetch(`${BASE}/-/whoami`, { headers: { authorization } });
+    expect(res.status).toBe(401);
+    expect(res.headers.get("www-authenticate")).toMatch(/^Bearer/);
   });
 
   it("npm 이름 규칙에 맞지 않는 이름은 토큰 없이도 400", async () => {
@@ -37,6 +47,24 @@ describe("worker", () => {
     const res = await exports.default.fetch(`${BASE}/-/ping`, { method: "POST" });
     expect(res.status).toBe(405);
     expect(res.headers.get("allow")).toBe("GET");
+  });
+});
+
+describe("실제 라우트 테이블의 인증 게이트", () => {
+  it("read 토큰으로 publish하면 403", async () => {
+    const app = createAuthApp();
+    const { token } = await app.issueToken({ permission: "read" });
+    const res = await app.send("PUT", "/@acme%2fui", { token });
+    expect(res.status).toBe(403);
+    expect(app.contexts).toEqual([]);
+  });
+
+  it("유효한 토큰으로 GET /-/whoami는 200", async () => {
+    const app = createAuthApp();
+    const { token } = await app.issueToken({ permission: "read", label: "ci" });
+    const res = await app.send("GET", "/-/whoami", { token });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ username: "ci" });
   });
 });
 

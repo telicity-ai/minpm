@@ -1,4 +1,4 @@
-import { notImplemented } from "./errors.ts";
+import { TOKEN_TTL_DAYS } from "./limits.ts";
 import type { Permission } from "./policy.ts";
 
 /**
@@ -25,29 +25,110 @@ export interface GeneratedToken {
   tokenHash: string;
 }
 
+const TOKEN_PATTERN = /^minpm_([a-z2-7]{16})_([0-9A-Za-z]{43})$/;
+const BEARER_PATTERN = /^Bearer[ \t]+(\S+)$/i;
+
+const BASE32_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
+const BASE62_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+const ID_BYTES = 10;
+const SECRET_LENGTH = 43;
+/** 256 이상의 바이트는 버려 `% 62`의 치우침을 없앤다 (62 * 4 = 248). */
+const REJECTION_LIMIT = 248;
+const MS_PER_DAY = 86_400_000;
+
 /** `minpm_<id>_<secret>` 파싱. 형식이 맞지 않으면 null. */
-export function parseToken(_raw: string): ParsedToken | null {
-  throw notImplemented("token parse");
+export function parseToken(raw: string): ParsedToken | null {
+  const match = TOKEN_PATTERN.exec(raw);
+  if (match === null) {
+    return null;
+  }
+  return { publicId: match[1] as string, secret: match[2] as string };
 }
 
 /** `Authorization: Bearer <token>` 헤더에서 토큰을 꺼낸다. 헤더가 없거나 형식이 틀리면 null. */
-export function parseBearerToken(_authorization: string | null): ParsedToken | null {
-  throw notImplemented("bearer token parse");
+export function parseBearerToken(authorization: string | null): ParsedToken | null {
+  if (authorization === null || authorization === "") {
+    return null;
+  }
+  const match = BEARER_PATTERN.exec(authorization);
+  if (match === null) {
+    return null;
+  }
+  return parseToken(match[1] as string);
 }
 
 /** `HMAC-SHA256(pepper, secret)`의 소문자 hex. */
-export async function hashTokenSecret(_pepper: string, _secret: string): Promise<string> {
-  throw notImplemented("token hash");
+export async function hashTokenSecret(pepper: string, secret: string): Promise<string> {
+  if (pepper === "") {
+    throw new Error("TOKEN_PEPPER is empty");
+  }
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", encoder.encode(pepper), { name: "HMAC", hash: "SHA-256" }, false, [
+    "sign",
+  ]);
+  const signature = await crypto.subtle.sign("HMAC", key, encoder.encode(secret));
+  let hex = "";
+  for (const byte of new Uint8Array(signature)) {
+    hex += byte.toString(16).padStart(2, "0");
+  }
+  return hex;
 }
 
 /** 길이가 다르면 false. 내용이 달라도 비교 시간이 일정하다. */
-export function timingSafeEqualHex(_a: string, _b: string): boolean {
-  throw notImplemented("timing-safe compare");
+export function timingSafeEqualHex(a: string, b: string): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+/** 바이트열을 패딩 없는 소문자 base32(RFC 4648)로 인코딩한다. */
+function base32Encode(bytes: Uint8Array): string {
+  let out = "";
+  let buffer = 0;
+  let bits = 0;
+  for (const byte of bytes) {
+    buffer = (buffer << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += BASE32_ALPHABET[(buffer >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+    buffer &= (1 << bits) - 1;
+  }
+  if (bits > 0) {
+    out += BASE32_ALPHABET[(buffer << (5 - bits)) & 31];
+  }
+  return out;
+}
+
+/** rejection sampling으로 치우침 없는 base62 문자열을 만든다. */
+function randomBase62(length: number): string {
+  let out = "";
+  while (out.length < length) {
+    const bytes = crypto.getRandomValues(new Uint8Array(length * 2));
+    for (const byte of bytes) {
+      if (byte < REJECTION_LIMIT) {
+        out += BASE62_ALPHABET[byte % 62];
+        if (out.length === length) {
+          break;
+        }
+      }
+    }
+  }
+  return out;
 }
 
 /** 새 토큰 원문·id·해시를 만든다 (CSPRNG 사용). 저장은 호출자의 몫이다. */
-export async function generateToken(_pepper: string): Promise<GeneratedToken> {
-  throw notImplemented("token generation");
+export async function generateToken(pepper: string): Promise<GeneratedToken> {
+  const publicId = base32Encode(crypto.getRandomValues(new Uint8Array(ID_BYTES)));
+  const secret = randomBase62(SECRET_LENGTH);
+  const tokenHash = await hashTokenSecret(pepper, secret);
+  return { token: `${TOKEN_PREFIX}_${publicId}_${secret}`, publicId, tokenHash };
 }
 
 /**
@@ -55,9 +136,17 @@ export async function generateToken(_pepper: string): Promise<GeneratedToken> {
  * 수명 상한은 `TOKEN_TTL_DAYS`다.
  */
 export function resolveTokenExpiry(
-  _permission: Permission,
-  _requestedDays: number | undefined,
-  _now: Date,
+  permission: Permission,
+  requestedDays: number | undefined,
+  now: Date,
 ): { ok: true; expiresAt: Date } | { ok: false; reason: string } {
-  throw notImplemented("token expiry");
+  const ttl = TOKEN_TTL_DAYS[permission];
+  const days = requestedDays ?? ttl.default;
+  if (!Number.isInteger(days) || days <= 0 || days > ttl.max) {
+    return {
+      ok: false,
+      reason: `Token lifetime for ${permission} must be a whole number of days between 1 and ${ttl.max}.`,
+    };
+  }
+  return { ok: true, expiresAt: new Date(now.getTime() + days * MS_PER_DAY) };
 }

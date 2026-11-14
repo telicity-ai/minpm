@@ -129,7 +129,7 @@ async function serve(
     if (def.permission !== null) {
       // INV-4: 토큰 검증을 통과하기 전에는 패키지 데이터(R2, D1 패키지 테이블)에 닿지 않는다.
       // 인증은 AuthStore만 읽는다. 실패 이유(헤더 없음, 형식, 모르는 id, 해시, 만료, 회수)는 구분하지 않는다 (ADR-06 §2).
-      // authenticate가 던지면(미구현 501 포함) 아래 catch에서 닫힌다 (fail-closed).
+      // 저장소 오류 등으로 authenticate가 던지면 아래 catch에서 500으로 닫힌다 (fail-closed).
       const auth = await authenticate(makeAuth(c.env), request.headers.get("authorization"));
       if (!auth.ok) {
         return errorResponse(401, "unauthorized", { "www-authenticate": 'Bearer realm="minpm"' });
