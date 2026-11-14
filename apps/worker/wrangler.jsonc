@@ -1,3 +1,6 @@
+// 로컬 개발(wrangler dev)과 테스트(vitest), 시험 배포용 설정이다.
+// 운영 배포는 이 파일을 고치지 않고 @minpm/worker를 설치한 별도 프로젝트에서 한다.
+// 예시는 examples/deployment, 절차는 docs/operations/deploy.md를 본다.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "minpm-registry",
@@ -9,8 +12,7 @@
   "vars": {
     // 레지스트리 공개 주소. 예: "https://npm.example.com/" 또는 "https://example.com/npm/"
     // dist.tarball URL과 경로 접두어가 이 값으로 정해진다. 비우면 요청 origin을 쓴다.
-    // lockfile에 tarball URL이 기록되므로 첫 설치 전에 정해 두는 것이 좋다.
-    // wrangler deploy는 대시보드에서 바꾼 vars를 이 파일 값으로 덮어쓰므로 여기서 설정한다.
+    // 로컬 개발에서는 비워 둔다. 운영 주소는 배포 프로젝트의 wrangler.jsonc에 적는다.
     "REGISTRY_URL": ""
   },
   // tarball 원본 저장소 (§3.1). public 접근은 열지 않는다 (§6.1).
@@ -34,7 +36,7 @@
     "crons": ["*/15 * * * *"]
   },
   // 토큰 keyed hash용 pepper (§6.1). vars가 아니라 secret으로 주입한다.
-  //   로컬: .dev.vars  /  배포: wrangler secret put TOKEN_PEPPER
+  //   로컬: .dev.vars  /  배포: 첫 배포는 wrangler deploy --secrets-file, 이후 wrangler secret put
   // 여기에 선언하면 `wrangler types`가 .dev.vars 유무와 관계없이 Env에 포함한다.
   "secrets": {
     "required": ["TOKEN_PEPPER"]
