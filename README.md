@@ -21,6 +21,8 @@ packages/
 tests/
   e2e/              npm / pnpm / Yarn Modern / Bun 설치 매트릭스
   fault-injection/  STAGING, R2/D1 commit 실패와 복구
+examples/
+  deployment/       @minpm/worker를 설치해 배포하는 별도 프로젝트의 최소 모양
 docs/
   operations/       deploy / backup / restore / upgrade
 ```
@@ -47,9 +49,23 @@ npm ping --registry http://localhost:8787/
 | `bun run test`                    | 전 패키지 Vitest (worker는 Miniflare에서 실행) |
 | `bun run build`                   | CLI 번들 (`apps/cli/dist`)                     |
 
+## 배포
+
+운영 배포는 이 저장소를 고치지 않고 별도 프로젝트에서 한다. npm에서 `@minpm/worker`를 설치하고,
+자기 `wrangler.jsonc`(주소, R2·D1 바인딩, cron)로 배포한다. Worker 코드는 한 줄이다.
+
+```ts
+// src/index.ts
+export { default } from "@minpm/worker";
+```
+
+최소 예시는 [examples/deployment](examples/deployment/), 절차와 바인딩 계약(`BLOBS`, `DB`, `REGISTRY_URL`, `TOKEN_PEPPER`)은
+[배포 문서](docs/operations/deploy.md)에 있다. `apps/worker/wrangler.jsonc`는 로컬 개발과 시험용이다.
+패키지는 아직 npm에 배포되지 않았다.
+
 ## 레지스트리 주소와 규칙
 
-레지스트리 주소는 운영자가 정한다. `apps/worker/wrangler.jsonc`의 `REGISTRY_URL`에 호스트(필요하면 하위 경로까지)를 적는다.
+레지스트리 주소는 운영자가 정한다. 배포 프로젝트 `wrangler.jsonc`의 `REGISTRY_URL`에 호스트(필요하면 하위 경로까지)를 적는다.
 레지스트리 안의 경로와 패키지 이름은 npm 레지스트리 표준을 그대로 따른다.
 
 - 패키지 이름: `@organization/package-name` (npm 이름 규칙, `validate-npm-package-name`)

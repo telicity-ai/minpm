@@ -30,6 +30,10 @@
 - 패키지 이름의 해석·검증·경로 생성은 `registry-core/src/domain`에서만 한다(`parsePackageName`, `splitPackagePath`, `tarballPath`, `isInScope`).
   worker 등 바깥 계층은 `@`·`/`·`-` 같은 이름 형태를 직접 다루지 않는다. `PackageName`은 brand 타입이라 리터럴로 만들 수 없다.
 - 내부 패키지는 빌드 없이 TS 소스(`exports: ./src/index.ts`)를 내보낸다. 번들은 wrangler(esbuild)와 tsdown(CLI)이 한다.
+  외부 배포 프로젝트(`examples/deployment`)도 npm에서 받은 이 소스를 wrangler로 번들한다. 그래서 `@minpm/worker`와
+  그 런타임 의존 패키지는 `files`를 `src`(metadata-d1은 `migrations`도)로 제한한다. 런타임 의존 패키지를 새로 만들면 `files`도 적는다.
+- `@minpm/worker`의 default export(`fetch`, `scheduled`)와 바인딩 이름(`BLOBS`, `DB`, `REGISTRY_URL`, `TOKEN_PEPPER`)은
+  외부 배포 프로젝트와의 계약이다(`docs/operations/deploy.md`). 바꾸면 `examples/deployment/wrangler.jsonc`와 배포 문서를 함께 고친다.
 - `registry-core`, `storage-ports`는 런타임 중립이다(`lib: WebWorker`). Node/Workers 전용 API를 쓰지 않는다.
 - import는 `.ts` 확장자를 붙인다.
 - 공유 의존성 버전은 루트 `package.json`의 `workspaces.catalog`에서 관리하고 각 패키지는 `catalog:`로 참조한다.

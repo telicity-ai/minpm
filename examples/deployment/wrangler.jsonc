@@ -1,0 +1,55 @@
+// minpm 레지스트리를 자기 Cloudflare 계정에 배포하는 별도 프로젝트의 최소 설정.
+// 이 디렉터리를 새 저장소로 복사하고 example.com 주소와 자원 이름만 바꿔 쓴다.
+// 절차와 바인딩 계약은 minpm 저장소의 docs/operations/deploy.md에 있다.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "minpm-registry",
+  // 코드는 @minpm/worker 패키지에 있다. src/index.ts는 그 default export를 다시 내보내기만 한다.
+  "main": "src/index.ts",
+  // 쓰는 @minpm/worker 버전의 apps/worker/wrangler.jsonc 값보다 이르게 두지 않는다.
+  "compatibility_date": "2026-11-01",
+  // 레지스트리는 REGISTRY_URL 주소 하나로만 연다. workers.dev나 preview URL을 열어 두면
+  // 같은 레지스트리에 다른 origin이 생긴다.
+  "workers_dev": false,
+  "preview_urls": false,
+  // REGISTRY_URL의 호스트를 custom domain으로 연결한다.
+  // 하위 경로(https://example.com/npm/)를 쓰면 { "pattern": "example.com/npm/*", "zone_name": "example.com" }로 바꾼다.
+  "routes": [{ "pattern": "npm.example.com", "custom_domain": true }],
+  "observability": {
+    "enabled": true
+  },
+  "vars": {
+    // 레지스트리 공개 주소. lockfile에 tarball URL로 기록되므로 첫 설치 전에 정하고 바꾸지 않는다.
+    // wrangler deploy는 대시보드에서 바꾼 vars를 이 파일 값으로 덮어쓴다. 여기서만 바꾼다.
+    "REGISTRY_URL": "https://npm.example.com/"
+  },
+  // 바인딩 이름(BLOBS, DB, REGISTRY_URL, TOKEN_PEPPER)은 @minpm/worker와의 계약이라 바꾸지 않는다.
+  // bucket_name, database_name, Worker name은 바꿔도 된다.
+  // tarball 원본 저장소. public 접근(r2.dev, custom domain)은 열지 않는다.
+  "r2_buckets": [
+    {
+      "binding": "BLOBS",
+      "bucket_name": "minpm-blobs"
+    }
+  ],
+  // database_id는 적지 않는다. 첫 배포 전에 `wrangler d1 create <database_name>`으로 만들고 migration을 적용하면
+  // wrangler deploy가 같은 이름의 D1에 연결한다. 배포가 migration보다 먼저면 Worker가 빈 D1로 요청을 받는다.
+  // migration은 @minpm/metadata-d1 패키지에 들어 있다. 이 경로가 node_modules 바로 아래에 있도록
+  // package.json에 @minpm/metadata-d1을 @minpm/worker와 같은 버전으로 직접 의존한다.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "minpm-metadata",
+      "migrations_dir": "node_modules/@minpm/metadata-d1/migrations"
+    }
+  ],
+  // scheduled 핸들러가 임대가 만료된 STAGING 버전을 재조정한다.
+  "triggers": {
+    "crons": ["*/15 * * * *"]
+  },
+  // 토큰 keyed hash용 pepper. 새 Worker는 이 secret 없이 배포되지 않으므로
+  // 첫 배포는 wrangler deploy --secrets-file로 함께 올린다.
+  "secrets": {
+    "required": ["TOKEN_PEPPER"]
+  }
+}
