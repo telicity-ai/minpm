@@ -20,6 +20,7 @@
     "validate-npm-package-name": "catalog:"
   },
   "devDependencies": {
+    "@minpm/protocol-tests": "workspace:*",
     "@types/validate-npm-package-name": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
