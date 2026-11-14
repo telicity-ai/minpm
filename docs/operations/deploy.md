@@ -259,7 +259,8 @@ MINPM_READ_TOKEN="$(minpm token create --label dev-read --permission read --scop
 //npm.example.com/:_authToken=${MINPM_TOKEN}
 ```
 
-- 토큰 원문을 파일에 적지 말고 환경변수 치환(`${MINPM_TOKEN}`)을 쓴다. 환경변수가 없으면 설정 오류 없이 `need auth`(ENEEDAUTH)로 실패한다. 파일을 커밋해도 비밀이 남지 않는다.
+- 토큰 원문을 파일에 적지 말고 환경변수 치환(`${MINPM_TOKEN}`)을 쓴다. 파일을 커밋해도 비밀이 남지 않는다.
+  인증 줄이 있는데 `MINPM_TOKEN`이 unset이거나 빈 값이면 install·publish가 `E401`로 실패한다. `ENEEDAUTH`(`need auth`)는 해당 레지스트리에 대한 인증 줄 자체가 없을 때(`.npmrc`가 없는 디렉터리, 호스트·경로가 맞지 않는 인증 줄)만 난다.
 - 인증 줄의 호스트·경로는 `REGISTRY_URL`과 같아야 하고 **끝의 `/`를 맞춘다.** 어긋나면 토큰이 붙지 않아 401이 난다.
 - 하위 경로 레지스트리(`REGISTRY_URL`이 `https://example.com/npm/`)는 경로까지 적는다.
 
@@ -348,6 +349,7 @@ bun run --filter @minpm/worker dev                 # http://127.0.0.1:8787/
 - publish/install은 위 smoke test와 같되 주소를 `http://127.0.0.1:8787/`로 하고 `.npmrc`는 `@acme:registry=http://127.0.0.1:8787/`, `//127.0.0.1:8787/:_authToken=${MINPM_TOKEN}`로 쓴다.
   `REGISTRY_URL`이 비어 있어 `dist.tarball`은 요청 origin(`http://127.0.0.1:8787/`)을 쓴다. audit 엔드포인트는 없지만 npm은 404를 무시하고 설치를 마치므로 `--no-audit`은 불필요한 요청을 줄이는 선택이다.
 - 이 로컬 흐름은 `tests/e2e`의 자동 테스트(`tests/e2e/test/install-matrix.test.ts`)로 검증된다.
+  이 e2e는 시스템의 `npm` 바이너리와 로컬 `wrangler dev`(임시 디렉터리의 로컬 D1·R2)를 쓰고 `bun run test`·`bun run check`에서 기본으로 돈다. `MINPM_E2E=0`을 주면 실제 npm 테스트를 건너뛴다.
 
 ## M1에서 아직 안 되는 것
 
