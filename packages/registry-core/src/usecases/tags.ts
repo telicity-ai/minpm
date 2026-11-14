@@ -1,6 +1,6 @@
+import { notImplemented } from "../domain/errors.ts";
+import type { PackageName } from "../domain/package-name.ts";
 import type { RegistryDeps } from "./deps.ts";
-import { notImplemented } from "./errors.ts";
-import type { PackageName } from "./package-name.ts";
 
 /** dist-tag는 AVAILABLE 버전만 가리킬 수 있다 (INV-3). 버전 자체는 불변이다. */
 export async function listDistTags(_deps: RegistryDeps, _pkg: PackageName): Promise<Record<string, string>> {

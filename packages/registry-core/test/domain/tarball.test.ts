@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { PackageName } from "../src/package-name.ts";
-import { tarballUrl, versionFromTarballFilename } from "../src/tarball.ts";
+import { tarballUrl, versionFromTarballFilename } from "../../src/domain/tarball.ts";
+import { pkgName } from "../support.ts";
 
-const scoped: PackageName = { name: "@acme/ui", scope: "@acme", unscopedName: "ui" };
-const unscoped: PackageName = { name: "left-pad", scope: null, unscopedName: "left-pad" };
+const scoped = pkgName("@acme/ui");
+const unscoped = pkgName("left-pad");
 
 describe("tarballUrl", () => {
   it.each([

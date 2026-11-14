@@ -1,6 +1,6 @@
+import { notImplemented } from "../domain/errors.ts";
+import type { PackageName } from "../domain/package-name.ts";
 import type { RegistryDeps } from "./deps.ts";
-import { notImplemented } from "./errors.ts";
-import type { PackageName } from "./package-name.ts";
 
 export type PackumentFormat = "full" | "abbreviated";
 

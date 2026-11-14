@@ -16,8 +16,8 @@
   "dependencies": {
     "@minpm/metadata-d1": "workspace:*",
     "@minpm/registry-core": "workspace:*",
-    "@minpm/storage-ports": "workspace:*",
-    "@minpm/storage-r2": "workspace:*"
+    "@minpm/storage-r2": "workspace:*",
+    "hono": "catalog:"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "catalog:",

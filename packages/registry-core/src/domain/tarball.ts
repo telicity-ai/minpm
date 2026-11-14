@@ -1,8 +1,14 @@
 import type { PackageName } from "./package-name.ts";
+import { RESERVED_SEGMENT } from "./package-path.ts";
 
 /** npm 표준 tarball 파일명: scope를 뺀 이름과 버전 (`ui-1.0.0.tgz`) */
 export function tarballFilename(pkg: PackageName, version: string): string {
   return `${pkg.unscopedName}-${version}.tgz`;
+}
+
+/** 레지스트리 기준 tarball 경로: `@scope/name/-/name-<version>.tgz` (unscoped: `name/-/name-<version>.tgz`) */
+export function tarballPath(pkg: PackageName, version: string): string {
+  return `${pkg.name}/${RESERVED_SEGMENT}/${tarballFilename(pkg, version)}`;
 }
 
 /**
@@ -13,7 +19,7 @@ export function tarballFilename(pkg: PackageName, version: string): string {
  */
 export function tarballUrl(registryBase: URL, pkg: PackageName, version: string): string {
   const base = registryBase.href.endsWith("/") ? registryBase.href : `${registryBase.href}/`;
-  return `${base}${pkg.name}/-/${tarballFilename(pkg, version)}`;
+  return `${base}${tarballPath(pkg, version)}`;
 }
 
 /** tarball 파일명에서 버전 부분을 꺼낸다. 이 패키지의 파일명 형태가 아니면 null. 버전 형식 검사는 호출자가 한다. */

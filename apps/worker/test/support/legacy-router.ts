@@ -1,6 +1,18 @@
-import { type PackageName, type Permission, parsePackageName } from "@minpm/registry-core";
+import {
+  type PackageName,
+  type Permission,
+  parsePackageName,
+  RESERVED_SEGMENT,
+  splitPackagePath,
+} from "@minpm/registry-core";
 
 /**
+ * 테스트 전용 오라클. Hono로 옮기기 전에 쓰던 직접 만든 라우터를 그대로 남겨 둔 것이다.
+ *
+ * 프로덕션 코드에서는 쓰지 않는다. `routing.differential.test.ts`가 같은 입력을 이 라우터와 실제 Hono 파이프라인에
+ * 넣어 결과가 같은지 비교한다. 이 파일은 "한 번만 디코딩", 예약 세그먼트, 405 같은 규칙의 기준이므로
+ * 라우팅 규칙을 일부러 바꾸는 경우가 아니면 고치지 않는다.
+ *
  * §4.1 MVP HTTP 라우트. 경로 규칙은 registry.npmjs.org와 같다.
  *
  *   GET    /{name}                               packument
@@ -12,6 +24,9 @@ import { type PackageName, type Permission, parsePackageName } from "@minpm/regi
  *   DELETE /-/package/{name}/dist-tags/{tag}     dist-tag 삭제
  *
  * {name}은 `@scope%2fname`(npm 클라이언트 기본)과 `@scope/name`을 모두 받는다.
+ *
+ * 이 파일은 HTTP 메서드와 경로를 Route로 바꾸는 컨트롤러 계층이다. 패키지 이름을 어떻게 읽고 검증하는지는
+ * registry-core의 도메인 규칙(`splitPackagePath`, `parsePackageName`)이 정하고, 여기서는 직접 해석하지 않는다.
  */
 export type Route =
   | { name: "ping" }
@@ -58,7 +73,7 @@ export function matchRoute(method: string, rawPathname: string): MatchResult {
   if (segments.length === 0 || segments.includes("")) {
     return { kind: "not-found" };
   }
-  return segments[0] === "-" ? matchSpecial(method, segments.slice(1)) : matchPackage(method, segments);
+  return segments[0] === RESERVED_SEGMENT ? matchSpecial(method, segments.slice(1)) : matchPackage(method, segments);
 }
 
 function matchSpecial(method: string, segments: string[]): MatchResult {
@@ -72,7 +87,7 @@ function matchSpecial(method: string, segments: string[]): MatchResult {
   if (first !== "package") {
     return { kind: "not-found" };
   }
-  const split = splitPackageName(rest);
+  const split = splitPackagePath(rest);
   if (split?.rest[0] !== "dist-tags" || split.rest.length > 2) {
     return { kind: "not-found" };
   }
@@ -90,7 +105,7 @@ function matchSpecial(method: string, segments: string[]): MatchResult {
 }
 
 function matchPackage(method: string, segments: string[]): MatchResult {
-  const split = splitPackageName(segments);
+  const split = splitPackagePath(segments);
   if (split === null) {
     return { kind: "not-found" };
   }
@@ -102,30 +117,16 @@ function matchPackage(method: string, segments: string[]): MatchResult {
       PUT: () => withPackage(rawName, "publish", (pkg) => ({ name: "publish", pkg })),
     });
   }
-  if (rest.length === 1 && first !== "-") {
+  if (rest.length === 1 && first !== RESERVED_SEGMENT) {
     return byMethod(method, {
       GET: () => withPackage(rawName, "read", (pkg) => ({ name: "version", pkg, version: first })),
     });
   }
-  if (rest.length === 2 && first === "-" && second !== undefined) {
+  if (rest.length === 2 && first === RESERVED_SEGMENT && second !== undefined) {
     const tarball = () => withPackage(rawName, "read", (pkg) => ({ name: "tarball", pkg, filename: second }));
     return byMethod(method, { GET: tarball, HEAD: tarball });
   }
   return { kind: "not-found" };
-}
-
-/** 디코딩된 세그먼트 앞부분에서 패키지 이름을 떼어 낸다. */
-function splitPackageName(segments: string[]): { rawName: string; rest: string[] } | null {
-  const [first, ...rest] = segments;
-  if (first === undefined) {
-    return null;
-  }
-  // `/@scope/name/...` 형태: scope와 name이 별도 세그먼트로 왔다.
-  if (first.startsWith("@") && !first.includes("/")) {
-    const [name, ...tail] = rest;
-    return name === undefined ? null : { rawName: `${first}/${name}`, rest: tail };
-  }
-  return { rawName: first, rest };
 }
 
 function withPackage(rawName: string, purpose: "read" | "publish", build: (pkg: PackageName) => Route): MatchResult {

@@ -7,7 +7,9 @@
 ## 명령
 
 - 패키지 매니저는 Bun이다. Bun은 설치와 스크립트 실행만 맡고, wrangler·vitest·tsc는 Node(`.node-version`)로 실행된다.
-- `bun run check` — lint + typecheck + test (커밋 전 기준)
+- `bun run check` — lint + typecheck + deps + knip + test (커밋 전 기준)
+- `bun run deps` — 계층 의존 규칙 검사(dependency-cruiser). 출력의 `modules cruised`가 0이면 소스를 못 읽은 것이다.
+- `bun run knip` — 안 쓰는 파일·export·의존성 검사
 - `bun run format` — Biome 자동 수정
 - `bun run --filter @minpm/worker dev` / `db:migrate:local` / `cf-typegen`
 - `wrangler.jsonc`의 바인딩을 바꾸면 `bun run --filter @minpm/worker cf-typegen`으로 `worker-configuration.d.ts`를 다시 만든다.
@@ -22,7 +24,11 @@
 
 ## 구조 규칙
 
-- 의존 방향: `registry-core → storage-ports ← storage-r2, metadata-d1`. 구체 어댑터 조립은 `apps/worker/src/deps.ts`에서만 한다.
+- 의존 방향: `apps → registry-core(usecases → domain) → storage-ports ← storage-r2, metadata-d1`. 구체 어댑터 조립은 `apps/worker/src/deps.ts`에서만 한다.
+  계층과 규칙은 `docs/architecture.md`, 기계 검사는 `.dependency-cruiser.cjs`(`bun run deps`)다. 새 계층·패키지를 만들면 규칙부터 추가한다.
+- `registry-core`는 `domain/`(저장소를 모르는 순수 규칙)과 `usecases/`(domain + 포트로 동작을 수행)로 나뉜다. 밖에서는 `index.ts` 공개 API로만 import한다.
+- 패키지 이름의 해석·검증·경로 생성은 `registry-core/src/domain`에서만 한다(`parsePackageName`, `splitPackagePath`, `tarballPath`, `isInScope`).
+  worker 등 바깥 계층은 `@`·`/`·`-` 같은 이름 형태를 직접 다루지 않는다. `PackageName`은 brand 타입이라 리터럴로 만들 수 없다.
 - 내부 패키지는 빌드 없이 TS 소스(`exports: ./src/index.ts`)를 내보낸다. 번들은 wrangler(esbuild)와 tsdown(CLI)이 한다.
 - `registry-core`, `storage-ports`는 런타임 중립이다(`lib: WebWorker`). Node/Workers 전용 API를 쓰지 않는다.
 - import는 `.ts` 확장자를 붙인다.
@@ -32,8 +38,11 @@
 
 ## 지켜야 할 불변조건
 
-- INV-4: 인증 전에는 R2/D1을 조회하지 않는다. `apps/worker/src/app.ts`의 인증 게이트는 fail-closed다.
-- 라우터는 인코딩된 원본 pathname을 세그먼트별로 정확히 한 번만 디코딩한다. 프레임워크 라우터로 바꾸지 않는다.
+- INV-4: 인증 전에는 R2/D1을 조회하지 않는다. 모든 라우트는 `apps/worker/src/routes/index.ts`에서 `permission`을 필수로 선언하고(생략하면 컴파일 오류),
+  `routing/define.ts`의 `serve()`가 인증을 통과하기 전에는 핸들러와 `deps`를 만들지 않는다. 인증 게이트는 fail-closed다.
+- worker는 Hono를 쓴다. 인코딩된 원본 pathname은 라우팅 전에 `routing/path.ts`의 `toRoutingPath()`가 세그먼트별로 정확히 한 번만 디코딩하고
+  패키지 이름을 한 세그먼트로 합친 뒤, Hono의 `getPath` 옵션으로 그 정규 경로를 넘긴다. Hono가 원본 경로를 직접 디코딩·라우팅하게 하지 않는다.
+  라우팅을 바꾸면 `test/routing.differential.test.ts`(오라클: `test/support/legacy-router.ts`)가 통과해야 한다.
 - URL·이름 규칙은 npm 레지스트리 표준을 따른다. 독자 규칙을 만들지 않는다.
   - 경로는 registry.npmjs.org와 같다. tarball은 `/@scope/name/-/name-<version>.tgz`이며 `tarballUrl()`로만 만든다.
   - 레지스트리 주소는 운영자가 `REGISTRY_URL`로 정한다(하위 경로 가능). 공개 URL은 `ctx.registryUrl` 기준으로 만든다.
