@@ -2,19 +2,24 @@
   "name": "@minpm/protocol-tests",
   "version": "0.0.0",
   "private": true,
-  "description": "npm packument / publish payload fixtures captured from real clients",
+  "description": "npm protocol fixtures, plus in-memory port implementations and port contract suites shared by usecase and adapter tests",
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./memory": "./src/memory/index.ts",
+    "./contract": "./src/contract/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --passWithNoTests"
   },
+  "dependencies": {
+    "@minpm/storage-ports": "workspace:*",
+    "vitest": "catalog:"
+  },
   "devDependencies": {
     "@types/node": "catalog:",
-    "typescript": "catalog:",
-    "vitest": "catalog:"
+    "typescript": "catalog:"
   }
 }
