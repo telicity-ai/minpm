@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import type { PackageName } from "@minpm/registry-core";
+import type { AuthDeps, PackageName } from "@minpm/registry-core";
 import { createHandler } from "../../src/app.ts";
 import type { RequestContext } from "../../src/context.ts";
 import { jsonResponse } from "../../src/http.ts";
@@ -24,7 +24,13 @@ const probeRoutes: readonly RouteDef[] = routes.map((def) => {
   } as RouteDef;
 });
 
-const handleRequest = createHandler(createApp(probeRoutes, () => ({}) as RequestContext));
+const handleRequest = createHandler(
+  createApp(
+    probeRoutes,
+    () => ({}) as AuthDeps,
+    () => ({}) as RequestContext,
+  ),
+);
 
 /** 요청 origin을 레지스트리 주소로 쓰는 환경 */
 const originEnv: Env = { ...env, REGISTRY_URL: "" };
