@@ -5,3 +5,4 @@
 export { InMemoryAuthStore } from "./in-memory-auth-store.ts";
 export { InMemoryBlobStore, sha512Sri } from "./in-memory-blob-store.ts";
 export { InMemoryMetadataStore } from "./in-memory-metadata-store.ts";
+export { createMemoryPorts, type MemoryPorts } from "./memory-ports.ts";
