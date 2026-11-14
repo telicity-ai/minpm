@@ -2,6 +2,7 @@ import {
   type ByteRange,
   getTarball,
   type PackageName,
+  RegistryError,
   type TarballResult,
   versionFromTarballFilename,
 } from "@minpm/registry-core";
@@ -26,7 +27,15 @@ export async function tarball(ctx: RequestContext, pkg: PackageName, filename: s
   const isHead = ctx.request.method === "HEAD";
   // HEAD에는 Range를 적용하지 않는다.
   const range = isHead ? undefined : parseRange(ctx.request.headers);
-  const result = await getTarball(ctx.deps, { pkg, version, ...(range ? { range } : {}) });
+  let result: TarballResult | null;
+  try {
+    result = await getTarball(ctx.deps, { pkg, version, ...(range ? { range } : {}) });
+  } catch (error) {
+    if (range !== undefined && error instanceof RegistryError && error.status === 416) {
+      return unsatisfiableRange(ctx, pkg, version, error);
+    }
+    throw error;
+  }
   if (result === null) {
     return errorResponse(404, "not found");
   }
@@ -34,8 +43,7 @@ export async function tarball(ctx: RequestContext, pkg: PackageName, filename: s
   const etag = normalizeEtag(result.etag);
   const baseHeaders: Record<string, string> = { etag, "cache-control": PRIVATE_NO_STORE };
 
-  // 만족 가능한 Range일 때는 조건부 요청(304)이 Range보다 우선한다.
-  // 만족 불가 Range는 usecase가 blob을 열기 전에 416을 던지므로 ETag를 비교할 수 없다.
+  // 조건부 요청(304)이 Range보다 우선한다. 만족 불가 Range도 unsatisfiableRange()가 같은 순서로 처리한다.
   if (ifNoneMatchHits(ctx.request.headers.get("if-none-match"), etag)) {
     await result.body.cancel();
     return new Response(null, { status: 304, headers: baseHeaders });
@@ -54,6 +62,32 @@ export async function tarball(ctx: RequestContext, pkg: PackageName, filename: s
     return new Response(null, { status: 200, headers });
   }
   return streamResponse(result, headers);
+}
+
+/**
+ * usecase는 blob을 열기 전에 416을 던지므로 `RegistryError`에는 크기도 ETag도 없다.
+ * RFC 9110의 416 `Content-Range`(`bytes` 뒤에 `*`와 전체 크기)와 If-None-Match 우선순위를 위해, 드문 이 오류 경로에서만
+ * Range 없이 한 번 더 열어 크기와 ETag를 얻고 body는 바로 닫는다.
+ */
+async function unsatisfiableRange(
+  ctx: RequestContext,
+  pkg: PackageName,
+  version: string,
+  error: RegistryError,
+): Promise<Response> {
+  const full = await getTarball(ctx.deps, { pkg, version });
+  if (full === null) {
+    return errorResponse(404, "not found");
+  }
+  await full.body.cancel();
+  const etag = normalizeEtag(full.etag);
+  if (ifNoneMatchHits(ctx.request.headers.get("if-none-match"), etag)) {
+    return new Response(null, { status: 304, headers: { etag, "cache-control": PRIVATE_NO_STORE } });
+  }
+  return errorResponse(416, error.message, {
+    "content-range": `bytes */${full.sizeBytes}`,
+    "accept-ranges": "bytes",
+  });
 }
 
 function streamResponse(result: TarballResult, headers: Headers): Response {

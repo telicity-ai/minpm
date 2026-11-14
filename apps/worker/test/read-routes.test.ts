@@ -1,6 +1,9 @@
+import { env } from "cloudflare:workers";
 import { createMemoryPorts, sha512Sri } from "@minpm/protocol-tests/memory";
-import type { RegistryDeps } from "@minpm/registry-core";
+import { type PackageName, parsePackageName, type RegistryDeps } from "@minpm/registry-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RequestContext } from "../src/context.ts";
+import { packument, versionManifest } from "../src/routes/packument.ts";
 import { createTestApp, principal } from "./support/app-harness.ts";
 
 const ABBREVIATED = "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8, */*";
@@ -53,6 +56,37 @@ async function seed(deps: RegistryDeps, options: SeedOptions = {}) {
 /** octet-stream 응답은 `.text()` 경고가 나므로 바이트로 읽어 디코딩한다. */
 async function bodyText(res: Response): Promise<string> {
   return new TextDecoder().decode(await res.arrayBuffer());
+}
+
+/** `blobs.get`이 돌려주는 스트림의 `cancel()` 호출 횟수를 센다. */
+function observeCancels(inner: RegistryDeps) {
+  let cancelled = 0;
+  const observed: RegistryDeps = {
+    metadata: inner.metadata,
+    blobs: {
+      putIfAbsent: (...a) => inner.blobs.putIfAbsent(...a),
+      head: (k) => inner.blobs.head(k),
+      delete: (k) => inner.blobs.delete(k),
+      get: async (key, range) => {
+        const stored = await inner.blobs.get(key, range);
+        if (stored === null) {
+          return null;
+        }
+        const original = stored.body;
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array(1));
+          },
+          cancel(reason) {
+            cancelled++;
+            return original.cancel(reason);
+          },
+        });
+        return { ...stored, body };
+      },
+    },
+  };
+  return { deps: observed, cancelled: () => cancelled, reset: () => (cancelled = 0) };
 }
 
 let deps: RegistryDeps;
@@ -244,39 +278,14 @@ describe("tarball", () => {
 
   it("304와 HEAD는 열어 둔 body 스트림을 취소한다", async () => {
     await seed(deps);
-    let cancelled = 0;
-    const observed: RegistryDeps = {
-      metadata: deps.metadata,
-      blobs: {
-        putIfAbsent: (...a) => deps.blobs.putIfAbsent(...a),
-        head: (k) => deps.blobs.head(k),
-        delete: (k) => deps.blobs.delete(k),
-        get: async (key, range) => {
-          const stored = await deps.blobs.get(key, range);
-          if (stored === null) {
-            return null;
-          }
-          const original = stored.body;
-          const body = new ReadableStream<Uint8Array>({
-            start(controller) {
-              controller.enqueue(new Uint8Array(1));
-            },
-            cancel(reason) {
-              cancelled++;
-              return original.cancel(reason);
-            },
-          });
-          return { ...stored, body };
-        },
-      },
-    };
-    const spied = createTestApp({ principal: principal("read"), deps: observed });
+    const spy = observeCancels(deps);
+    const spied = createTestApp({ principal: principal("read"), deps: spy.deps });
     const etag = (await spied.send("GET", path)).headers.get("etag") as string;
-    cancelled = 0;
+    spy.reset();
     expect((await spied.send("GET", path, { headers: { "if-none-match": etag } })).status).toBe(304);
-    expect(cancelled).toBe(1);
+    expect(spy.cancelled()).toBe(1);
     expect((await spied.send("HEAD", path)).status).toBe(200);
-    expect(cancelled).toBe(2);
+    expect(spy.cancelled()).toBe(2);
   });
 
   it.each(["bytes=0-1,4-5", "bytes=abc", "items=0-3", "bytes=5-2", "bytes=-", "garbage"])(
@@ -303,11 +312,38 @@ describe("tarball", () => {
     expect(res.headers.get("content-length")).toBe("10");
   });
 
-  it.each(["bytes=10-", "bytes=20-30", "bytes=-0"])("만족 불가 Range(%s)는 416", async (range) => {
+  it.each(["bytes=10-", "bytes=20-30", "bytes=-0"])(
+    "만족 불가 Range(%s)는 416과 Content-Range: bytes */size",
+    async (range) => {
+      await seed(deps);
+      const res = await app.send("GET", path, { headers: { range } });
+      expect(res.status).toBe(416);
+      expect(res.headers.get("content-range")).toBe("bytes */10");
+      expect(res.headers.get("accept-ranges")).toBe("bytes");
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      expect(await res.json()).toEqual({ error: "range not satisfiable" });
+    },
+  );
+
+  it("If-None-Match가 일치하면 만족 불가 Range에서도 304이고 연 body를 취소한다", async () => {
     await seed(deps);
-    const res = await app.send("GET", path, { headers: { range } });
+    const spy = observeCancels(deps);
+    const spied = createTestApp({ principal: principal("read"), deps: spy.deps });
+    const etag = (await spied.send("GET", path)).headers.get("etag") as string;
+    spy.reset();
+    const res = await spied.send("GET", path, { headers: { range: "bytes=10-", "if-none-match": etag } });
+    expect(res.status).toBe(304);
+    expect(res.headers.get("etag")).toBe(etag);
+    expect(spy.cancelled()).toBe(1);
+  });
+
+  it("만족 불가 Range의 416 경로에서 연 body도 취소한다", async () => {
+    await seed(deps);
+    const spy = observeCancels(deps);
+    const spied = createTestApp({ principal: principal("read"), deps: spy.deps });
+    const res = await spied.send("GET", path, { headers: { range: "bytes=-0", "if-none-match": '"other"' } });
     expect(res.status).toBe(416);
-    expect(await res.json()).toEqual({ error: "range not satisfiable" });
+    expect(spy.cancelled()).toBe(1);
   });
 
   it("If-None-Match가 일치하면 304이고 Range보다 우선한다", async () => {
@@ -356,5 +392,47 @@ describe("tarball", () => {
     const res = await app.send("GET", url.pathname);
     expect(res.status).toBe(200);
     expect(await bodyText(res)).toBe(BODY);
+  });
+});
+
+describe("하위 경로 REGISTRY_URL", () => {
+  // 하네스는 REGISTRY_URL을 빈 값(요청 origin)으로 고정하므로 라우트 핸들러를 직접 호출한다.
+  // 하네스에 `registryUrl`(또는 env 덮어쓰기) 옵션이 있으면 전체 요청 경로로 테스트할 수 있다.
+  const registryUrl = new URL("https://example.com/npm/");
+
+  function context(method = "GET", headers: HeadersInit = {}): RequestContext {
+    return {
+      request: new Request("https://example.com/npm/x", { method, headers }),
+      env,
+      deps,
+      principal: principal("read"),
+      registryUrl,
+    };
+  }
+
+  function name(raw: string): PackageName {
+    const parsed = parsePackageName(raw, "read");
+    if (!parsed.ok) {
+      throw new Error(`invalid fixture name: ${raw}`);
+    }
+    return parsed.value;
+  }
+
+  type Doc = { dist: { tarball: string } };
+
+  it.each([
+    ["@acme/ui", "1.0.0", "https://example.com/npm/@acme/ui/-/ui-1.0.0.tgz"],
+    ["left-pad", "1.0.0", "https://example.com/npm/left-pad/-/left-pad-1.0.0.tgz"],
+  ])("%s의 dist.tarball은 하위 경로를 보존한다 (전체·축약·버전 manifest)", async (raw, version, expected) => {
+    await seed(deps, { name: raw, version });
+    const pkg = name(raw);
+    const full = (await (await packument(context(), pkg)).json()) as { versions: Record<string, Doc> };
+    expect(full.versions[version]?.dist.tarball).toBe(expected);
+    const abbreviated = (await (await packument(context("GET", { accept: ABBREVIATED }), pkg)).json()) as {
+      versions: Record<string, Doc>;
+    };
+    expect(abbreviated.versions[version]?.dist.tarball).toBe(expected);
+    const manifest = (await (await versionManifest(context(), pkg, version)).json()) as Doc;
+    expect(manifest.dist.tarball).toBe(expected);
   });
 });
