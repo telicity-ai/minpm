@@ -24,6 +24,8 @@ const MAX_UNPACKED_TARBALL_BYTES = 16 * MAX_TARBALL_BYTES;
 const MAX_TARBALL_ENTRIES = 20_000;
 /** pax·GNU long name 같은 메타 엔트리 본문 상한 */
 const MAX_META_ENTRY_BYTES = 1024 * 1024;
+/** 엔트리 경로(ustar·pax `path`·GNU long name)의 최대 바이트 수. 메타 엔트리가 메모리에 쌓이는 양을 제한한다. */
+const MAX_ENTRY_PATH_BYTES = 4096;
 const MAX_DIST_TAG_LENGTH = 256;
 const BLOCK = 512;
 
@@ -153,7 +155,16 @@ function parseDistTags(raw: unknown, version: string): string[] {
   }
   for (const tag of tags) {
     // semver 형태의 태그는 버전과 구분되지 않아 npm도 거부한다.
-    if (tag === "" || tag.length > MAX_DIST_TAG_LENGTH || isValidSemVer(tag) || encodeURIComponent(tag) !== tag) {
+    if (
+      tag === "" ||
+      tag.length > MAX_DIST_TAG_LENGTH ||
+      isValidSemVer(tag) ||
+      encodeURIComponent(tag) !== tag ||
+      // 읽는 쪽에서 객체 키로 쓰일 때 태그가 사라지거나 프로토타입이 오염될 수 있는 이름
+      tag === "__proto__" ||
+      tag === "constructor" ||
+      tag === "prototype"
+    ) {
       throw badRequest(`"${truncate(tag)}" is not a valid dist-tag name`);
     }
     if (raw[tag] !== version) {
@@ -275,6 +286,11 @@ class TarScanner {
   private collected: Uint8Array[] = [];
   /** 다음 엔트리에 적용될 pax `path`·GNU long name 후보. 모두 안전 경로 검사를 거친다. */
   private pendingPaths: string[] = [];
+  /** 다음 실제 엔트리 앞에 이미 나온 메타 엔트리. 종류마다 최대 1개만 허용하므로 pendingPaths는 최대 2개(각 4096바이트)다. */
+  private seenPax = false;
+  private seenLongName = false;
+  private paxPathSeen = false;
+  private paxSizeSeen = false;
   private pendingSize: number | null = null;
   private entries = 0;
   private files = 0;
@@ -326,6 +342,9 @@ class TarScanner {
     if (this.state !== "end" && !(this.state === "header" && this.headerFill === 0)) {
       throw badRequest("tarball is truncated");
     }
+    if (this.seenPax || this.seenLongName) {
+      throw badRequest("tarball ends with a metadata entry and no file");
+    }
     if (this.files === 0) {
       throw badRequest("tarball contains no files");
     }
@@ -350,8 +369,23 @@ class TarScanner {
     }
 
     if (type === "x" || type === "L" || type === "g") {
-      if (size > MAX_META_ENTRY_BYTES) {
+      if (size > MAX_META_ENTRY_BYTES || (type === "L" && size > MAX_ENTRY_PATH_BYTES + 1)) {
         throw badRequest("tarball has an oversized tar metadata entry");
+      }
+      if (++this.entries > MAX_TARBALL_ENTRIES) {
+        throw badRequest("tarball has too many entries");
+      }
+      // 같은 종류가 두 번 오면 어느 값이 이기는지 추출기마다 다를 수 있다.
+      if (type === "x") {
+        if (this.seenPax) {
+          throw badRequest("tarball has duplicate tar metadata entries");
+        }
+        this.seenPax = true;
+      } else if (type === "L") {
+        if (this.seenLongName) {
+          throw badRequest("tarball has duplicate tar metadata entries");
+        }
+        this.seenLongName = true;
       }
       this.collecting = type;
       this.collected = [];
@@ -373,7 +407,14 @@ class TarScanner {
     }
     this.pendingPaths = [];
     this.pendingSize = null;
+    this.seenPax = false;
+    this.seenLongName = false;
+    this.paxPathSeen = false;
+    this.paxSizeSeen = false;
     for (const path of candidates) {
+      if (new TextEncoder().encode(path).length > MAX_ENTRY_PATH_BYTES) {
+        throw badRequest("tarball contains an unsafe entry path (too long)");
+      }
       assertSafePath(path);
     }
     if (++this.entries > MAX_TARBALL_ENTRIES) {
@@ -432,8 +473,19 @@ class TarScanner {
           throw badRequest("tarball has an unsupported global pax header");
         }
       } else if (key === "path") {
+        if (this.paxPathSeen) {
+          throw badRequest("tarball has a malformed pax header");
+        }
+        if (value.length > MAX_ENTRY_PATH_BYTES) {
+          throw badRequest("tarball contains an unsafe entry path");
+        }
+        this.paxPathSeen = true;
         this.pendingPaths.push(value);
       } else if (key === "size") {
+        if (this.paxSizeSeen) {
+          throw badRequest("tarball has a malformed pax header");
+        }
+        this.paxSizeSeen = true;
         if (!/^\d+$/.test(value) || Number(value) > MAX_UNPACKED_TARBALL_BYTES) {
           throw badRequest("tarball has an invalid pax size");
         }

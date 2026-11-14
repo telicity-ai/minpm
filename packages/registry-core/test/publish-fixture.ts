@@ -63,6 +63,12 @@ export function paxEntry(records: Record<string, string>, typeflag: "x" | "g" = 
   return join([tarHeader("PaxHeader", data.length, typeflag), padded(data)]);
 }
 
+/** GNU long name(`L`) 헤더 블록과 본문. 본문은 `name` + NUL이다. */
+export function longNameBlocks(name: string): Uint8Array {
+  const data = encoder.encode(`${name}\0`);
+  return join([tarHeader("././@LongLink", data.length, "L"), padded(data)]);
+}
+
 /** 파일 엔트리(헤더 + 512 경계로 채운 본문)를 만든다. */
 export function fileBlocks(path: string, content: string | Uint8Array = ""): Uint8Array {
   const data = toBytes(content);

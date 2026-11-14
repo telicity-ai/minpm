@@ -9,6 +9,7 @@ import {
   fileBlocks,
   fixChecksum,
   gzip,
+  longNameBlocks,
   paxEntry,
   sha1Hex,
   sha512Integrity,
@@ -601,6 +602,132 @@ describe("validatePublishPayload: 추출기와 해석이 갈릴 수 있는 입�
 
   it.each(["a/b", "my tag", "a?b", "한글"])("dist-tag %j는 400", async (tag) => {
     const body = await buildPublishBody({ name: "@acme/ui", version: "1.0.0", distTags: { [tag]: "1.0.0" } });
+    await rejects(validatePublishPayload(scoped, body), 400, /dist-tag/);
+  });
+});
+
+describe("validatePublishPayload: 메타 엔트리 누적 상한", () => {
+  const Z = (n: number) => new Uint8Array(n);
+  const rawBody = async (tar: Uint8Array) =>
+    buildPublishBody({ name: "@acme/ui", version: "1.0.0", tarball: await gzip(tar) });
+  const okFile = () => fileBlocks("package/package.json", "{}");
+  const pathOf = (bytes: number) => `package/${"a".repeat(bytes - "package/".length)}`;
+
+  it("1 MiB GNU long name 120개 뒤에 파일이 와도 400 (메모리 누적 회귀)", async () => {
+    const parts: Uint8Array[] = [];
+    const big = new Uint8Array(1024 * 1024);
+    big.fill(0x61, 0, big.length - 1);
+    for (let i = 0; i < 120; i++) {
+      parts.push(tarHeader("././@LongLink", big.length, "L"), big);
+    }
+    parts.push(okFile(), Z(1024));
+    await rejects(validatePublishPayload(scoped, await rawBody(concatBytes(...parts))), 400, /oversized tar metadata/);
+  });
+
+  it("작은 L을 반복해도(종류당 1개) 400", async () => {
+    const tar = concatBytes(longNameBlocks("package/a"), longNameBlocks("package/b"), okFile(), Z(1024));
+    await rejects(validatePublishPayload(scoped, await rawBody(tar)), 400, /duplicate/);
+  });
+
+  it("x 2개 연속은 400", async () => {
+    const tar = concatBytes(paxEntry({ comment: "a" }), paxEntry({ comment: "b" }), okFile(), Z(1024));
+    await rejects(validatePublishPayload(scoped, await rawBody(tar)), 400, /duplicate/);
+  });
+
+  it("x 하나와 L 하나는 통과, 엔트리마다 반복해도 통과", async () => {
+    const one = () => concatBytes(longNameBlocks(pathOf(300)), paxEntry({ path: pathOf(300) }), fileBlocks("", "x"));
+    await expect(
+      validatePublishPayload(scoped, await rawBody(concatBytes(one(), one(), one(), Z(1024)))),
+    ).resolves.toBeDefined();
+  });
+
+  it("pax 하나에 path 레코드가 둘이면 400", async () => {
+    const tar = concatBytes(paxEntry({ path: "package/a" }), okFile(), Z(1024));
+    const raw = await validatePublishPayload(scoped, await rawBody(tar));
+    expect(raw).toBeDefined();
+    const twice = new TextEncoder().encode("18 path=package/a\n18 path=package/b\n");
+    const block = new Uint8Array(512);
+    block.set(twice);
+    const dup = concatBytes(tarHeader("PaxHeader", twice.length, "x"), block, okFile(), Z(1024));
+    await rejects(validatePublishPayload(scoped, await rawBody(dup)), 400, /malformed pax header/);
+  });
+
+  it("pax 하나에 size 레코드가 둘이면 400", async () => {
+    const twice = new TextEncoder().encode("11 size=10\n11 size=20\n");
+    const block = new Uint8Array(512);
+    block.set(twice);
+    const dup = concatBytes(tarHeader("PaxHeader", twice.length, "x"), block, okFile(), Z(1024));
+    await rejects(validatePublishPayload(scoped, await rawBody(dup)), 400, /malformed pax header/);
+  });
+
+  it("4096바이트 이하 경로는 통과, 초과는 L·pax path·ustar 모두 400", async () => {
+    await expect(
+      validatePublishPayload(
+        scoped,
+        await rawBody(concatBytes(longNameBlocks(pathOf(4096)), fileBlocks("", "x"), Z(1024))),
+      ),
+    ).resolves.toBeDefined();
+    await expect(
+      validatePublishPayload(
+        scoped,
+        await rawBody(concatBytes(paxEntry({ path: pathOf(4096) }), fileBlocks("", "x"), Z(1024))),
+      ),
+    ).resolves.toBeDefined();
+    await rejects(
+      validatePublishPayload(
+        scoped,
+        await rawBody(concatBytes(longNameBlocks(pathOf(4097)), fileBlocks("", "x"), Z(1024))),
+      ),
+      400,
+      /oversized tar metadata/,
+    );
+    await rejects(
+      validatePublishPayload(
+        scoped,
+        await rawBody(concatBytes(paxEntry({ path: pathOf(4097) }), fileBlocks("", "x"), Z(1024))),
+      ),
+      400,
+      /unsafe entry path/,
+    );
+  });
+
+  it.each(["x", "L"])("메타 엔트리(%s)로 끝나는 아카이브는 400", async (kind) => {
+    const meta = kind === "x" ? paxEntry({ comment: "c" }) : longNameBlocks("package/b");
+    await rejects(
+      validatePublishPayload(scoped, await rawBody(concatBytes(okFile(), meta, Z(1024)))),
+      400,
+      /ends with a metadata entry/,
+    );
+  });
+
+  it("pax path가 글자 수로는 4096 이하여도 바이트가 넘으면 (too long)으로 400", async () => {
+    // 한글은 글자당 3바이트라서 1400자 = 4200바이트. 글자 수 검사를 지나 후보 바이트 검사에서 걸린다.
+    const tar = concatBytes(paxEntry({ path: `package/${"가".repeat(1400)}` }), fileBlocks("", "x"), Z(1024));
+    await rejects(validatePublishPayload(scoped, await rawBody(tar)), 400, /unsafe entry path \(too long\)/);
+  });
+
+  it("메타 엔트리도 엔트리 수 상한(20,000)에 포함된다", async () => {
+    const header = tarHeader("PaxHeader", 0, "g");
+    const tar = new Uint8Array(512 * 20_001 + 512 * 3);
+    for (let i = 0; i < 20_001; i++) {
+      tar.set(header, i * 512);
+    }
+    tar.set(okFile(), 512 * 20_001);
+    await rejects(validatePublishPayload(scoped, await rawBody(tar)), 400, /too many entries/);
+    // 상한 이하이면 같은 형태가 통과한다.
+    const fewer = new Uint8Array(512 * 100 + 1536);
+    for (let i = 0; i < 100; i++) {
+      fewer.set(header, i * 512);
+    }
+    fewer.set(okFile(), 512 * 100);
+    await expect(validatePublishPayload(scoped, await rawBody(fewer))).resolves.toBeDefined();
+  });
+
+  it.each(["__proto__", "constructor", "prototype"])("dist-tag %s는 400", async (tag) => {
+    const body = await buildPublishBody({ name: "@acme/ui", version: "1.0.0" });
+    // JSON.parse로 만들어야 __proto__가 프로토타입 설정이 아니라 own key가 된다.
+    body["dist-tags"] = JSON.parse(`{ ${JSON.stringify(tag)}: "1.0.0" }`);
+    expect(Object.keys(body["dist-tags"] as object)).toEqual([tag]);
     await rejects(validatePublishPayload(scoped, body), 400, /dist-tag/);
   });
 });
