@@ -74,7 +74,7 @@ try {
     const args = ["publish", tarball];
     if (dryRun) args.push("--dry-run");
     execFileSync("npm", args, { cwd: root, stdio: "inherit" });
-    console.log(`published ${name}@${version}`);
+    console.log(`${dryRun ? "would publish" : "published"} ${name}@${version}`);
   }
 } finally {
   rmSync(out, { recursive: true, force: true });
