@@ -30,7 +30,8 @@ npm API 경로(packument, tarball, publish, dist-tag, whoami)는 minpm 토큰(Be
 | Cloudflare Access JWT | Cloudflare Access (조직 IdP 로그인) | `/-/web/*`                                                                                      | Worker: 서명(팀 JWKS), `iss`, `aud`, `exp`                   |
 | CI OIDC JWT           | GitHub Actions 등                   | `/-/npm/v1/oidc/token/exchange/package/{name}` ([ADR-07](ADR-07-ci-oidc-trusted-publishing.md)) | Worker: 서명(provider JWKS), `iss`, `aud`, `exp` + 신뢰 정책 |
 
-권한은 `read` < `publish` < `admin` 계층과 `packageScopes` 제한(`registry-core/src/domain/policy.ts`)을 쓴다.
+권한은 `read` < `publish` < `admin` 계층과 패키지 제한(scope·패키지 허용 목록, `registry-core/src/domain/policy.ts`)을 쓴다.
+패키지 단위 허용과 저장 형태(컬럼과 `token_grants`)는 [ADR-07](ADR-07-ci-oidc-trusted-publishing.md) §5에서 정한다.
 
 JWT 서명 검증은 [`jose`](https://github.com/panva/jose)를 쓴다. JWKS 조회·캐시, 알고리즘 고정, `exp`·`nbf` 시계 오차 처리를
 직접 구현하면 보안 코드가 늘어나고, jose는 의존성이 없고 Web Crypto만 쓰므로 Workers에서 그대로 돈다.
@@ -164,6 +165,7 @@ Authorization 헤더, 토큰, code, `code_verifier`, device code, Access JWT, OI
 - 인증이 없는 라우트가 `/-/ping` 하나에서 여러 개로 늘어난다. 6절의 경계(`FlowContext`·`AccessContext`, rate limit)가 INV-4를 대신 지킨다.
 - D1 스키마: migration 0002가 `tokens`에 `public_id`, `subject`, `issued_via`를 더하고 `expires_at`을 NOT NULL로 바꿨다.
   migration 0003이 `auth_codes`를 만든다. device 세션 테이블은 그 기능과 함께 추가한다. OIDC 신뢰 정책과 `jti` 테이블은 migration 0004([ADR-07](ADR-07-ci-oidc-trusted-publishing.md))가 만든다.
+  migration 0004는 `tokens.scopes_json`도 `permission`·`package_access` 컬럼과 `token_grants` 테이블로 바꾼다(ADR-07 §5).
 
 ## 구현 순서
 

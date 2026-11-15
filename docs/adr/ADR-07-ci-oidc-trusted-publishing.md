@@ -111,10 +111,54 @@ npmjs.com의 trusted publisher와 같은 모양으로 D1에 둔다(migration 000
 | `issued_via` | `oidc`                                              |
 
 - 지금 토큰 제한은 scope 단위(`packageScopes`)뿐이라 `@acme/ui` 정책이 `@acme/*` 전체에 게시할 수 있는 토큰을 주게 된다.
-  그래서 `TokenScopes`에 패키지 이름 목록(`packages`)을 더하고, `checkAccess`가 지정된 패키지만 허용하게 한다.
-  `scopes_json`이 JSON이므로 `tokens` 테이블은 바꾸지 않는다.
+  그래서 토큰에 패키지 단위 허용 목록을 더하고, `checkAccess`가 scope 허용과 패키지 허용을 한 목록으로 판정하게 한다.
 - 클라이언트가 수명을 요청하지 않으므로 ADR-06 §4의 "기본 15분, 최대 1시간"은 15분 고정으로 바꾼다.
 - 정책을 지워도 이미 발급한 토큰(최대 15분)은 남는다. 바로 막으려면 `minpm token revoke --subject <sub>`를 쓴다.
+
+#### 토큰 권한은 JSON이 아니라 컬럼에 둔다
+
+지금 `tokens.scopes_json`은 `{"permission": ..., "packageScopes": [...]}`이고, `packageScopes`가 없으면 제한이 없다.
+패키지 목록을 이 JSON에 키로 더하면 아래 문제가 생긴다.
+
+- **fail-open.** `parseScopes`(`metadata-d1/src/d1-auth-store.ts`)는 모르는 키를 무시한다.
+  롤백했거나 배포 중인 이전 버전 Worker가 `{"permission":"publish","packages":["@acme/ui"]}`를 읽으면 모든 패키지에 게시할 수 있는 토큰이 된다.
+- **DB 제약이 없다.** `tokens`에는 Worker(`insertToken`)와 CLI(`token-sql.ts`가 `wrangler d1 execute`로 쓰는 SQL) 두 곳이 쓴다.
+  두 경로가 함께 기대는 검사는 DB의 CHECK인데, JSON 안의 `permission`에는 그것이 없다. 같은 auth 상태인 `issued_via`·`auth_codes.permission`은 CHECK가 있는 컬럼이다.
+- **SQL로 찾을 수 없다.** "publish 토큰 목록", "`@acme/ui`에 게시할 수 있는 토큰 회수" 같은 조회를 SQL로 할 수 없다.
+
+그래서 migration 0004에서 `tokens`를 다시 만들고 권한을 컬럼과 하위 테이블로 옮긴다.
+
+```sql
+CREATE TABLE tokens (
+  -- ... 기존 컬럼 (scopes_json 제외)
+  permission TEXT NOT NULL CHECK (permission IN ('read', 'publish', 'admin')),
+  -- 'all' = 패키지 제한 없음, 'listed' = token_grants에 있는 것만 허용 (행이 없으면 아무것도 허용하지 않는다)
+  package_access TEXT NOT NULL CHECK (package_access IN ('all', 'listed')),
+  -- ...
+);
+
+CREATE TABLE token_grants (
+  token_id INTEGER NOT NULL REFERENCES tokens (id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN ('scope', 'package')),
+  -- scope는 `@acme`, package는 `@acme/ui`
+  value TEXT NOT NULL,
+  PRIMARY KEY (token_id, kind, value)
+);
+
+CREATE INDEX token_grants_value ON token_grants (kind, value);
+```
+
+- **"제한 없음"은 명시적인 값이다.** "grant 행이 없으면 제한 없음"으로 두면 grant INSERT가 빠지거나 실패했을 때 다시 fail-open이 된다.
+  그래서 `package_access = 'listed'`에 행이 없으면 아무것도 허용하지 않는다(지금 `packageScopes: []`의 의미와 같다).
+- **토큰과 grant는 한 번에 쓴다.** Worker는 D1 `batch`(트랜잭션)로, CLI는 같은 SQL 파일 안에서 쓴다.
+- **인증 조회는 D1 왕복 한 번이다.** `public_id`로 토큰을 찾을 때 grant를 JOIN이나 서브쿼리로 함께 읽는다.
+- **기존 행은 변환해 옮긴다.** `permission`은 그대로, `packageScopes`가 없으면 `all`, 있으면 `listed`와 `scope` grant로 옮긴다.
+  지금 코드도 쓰지 못하는 깨진 `scopes_json` 행은 `read`·`listed`·grant 없음·회수된 상태로 옮긴다. 아무것도 허용하지 않고, 기록만 남는다.
+- **`scopes_json`은 지운다.** 이전 버전 Worker는 이 컬럼을 SELECT하다 실패하므로 fail-closed다.
+  업그레이드 순서("migration 먼저, 배포 나중")에서는 migration 적용부터 Worker 배포까지 인증 요청이 500이 된다. 업그레이드 문서에 적는다.
+- 테이블을 다시 만드는 destructive migration이므로 업그레이드 문서의 규칙대로 백업 필요 표시를 단다.
+- 포트(`TokenRecord`)와 도메인(`TokenScopes`)은 `permission`과 `grants`(scope·package 목록, 또는 제한 없음)로 바꾼다.
+  `d1-auth-store`, `token-sql`, CLI `token create/list`, `authStoreContract`를 함께 고친다.
 
 ### 6. 같은 JWT는 한 번만 교환한다
 
@@ -166,13 +210,13 @@ minpm trust remove <id>
 - 호스트 루트에 배포한 minpm에서는 CI에 저장하는 게시용 비밀이 없어진다. CI 설정은 npmjs.com trusted publishing과 같다.
 - npm 표준에 없는 엔드포인트와 스크립트를 유지하지 않는다.
 - 하위 경로 배포와 npm 외 매니저로 게시하는 CI는 이 교환을 쓰지 못한다. 전자는 장기 `publish` 토큰을 쓰고, 후자는 게시 단계만 `npm publish`로 바꾼다.
-- 토큰 모델에 패키지 단위 제한이 생긴다.
-- D1 migration 0004가 신뢰 정책과 `jti` 테이블을 만든다. `SCHEMA_VERSION`은 4다.
+- 토큰 모델에 패키지 단위 제한이 생긴다. 토큰 권한이 JSON에서 CHECK가 있는 컬럼과 `token_grants`로 옮겨 가서, 모르는 필드 때문에 권한이 넓어지는 일이 없다.
+- D1 migration 0004가 `tokens`를 다시 만들고 `token_grants`, 신뢰 정책, `jti` 테이블을 만든다. `SCHEMA_VERSION`은 4다. destructive migration이다.
 
 ## 구현 순서
 
-1. 토큰 패키지 제한(`TokenScopes.packages`, `checkAccess`)
-2. migration 0004, `AuthStore`의 정책 조회·`jti` 기록과 계약 테스트
+1. 토큰 권한 저장 변경: migration 0004의 `tokens` 재생성과 `token_grants`, `TokenRecord`·`TokenScopes`·`checkAccess`, `token-sql`·CLI, 계약 테스트
+2. migration 0004의 신뢰 정책·`jti` 테이블, `AuthStore`의 정책 조회·`jti` 기록과 계약 테스트
 3. 라우팅(`toRoutingPath`, 이름을 받는 flow 라우트)과 differential test
 4. JWT 검증과 교환 핸들러. 로컬 JWKS로 서명한 JWT로 정책 일치·불일치, 만료, 다른 `aud`·`iss`, self-hosted runner, 재사용, 로그를 검사한다
 5. `minpm trust add/list/remove`
