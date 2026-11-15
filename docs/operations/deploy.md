@@ -393,7 +393,8 @@ bun run --filter @minpm/worker dev                 # http://127.0.0.1:8787/
 - `npm dist-tag add|rm|ls`: dist-tag 라우트(`GET/PUT/DELETE /-/package/{name}/dist-tags[/{tag}]`)는 있으나 usecase가 구현되지 않아 501을 돌려준다(M2). 게시할 때 `latest`(또는 `npm publish --tag`)는 기록된다.
 - pnpm, Yarn, Bun: M2에서 검증한다. M1은 npm만 검증한다.
 - `minpm deploy`, `doctor`, `reconcile`, `backup`: 명령은 등록되어 있으나 미구현이다(M3). 배포는 이 문서의 wrangler 절차로 한다.
-- 인증은 Bearer 토큰만 쓴다. `npm login` 웹 플로우는 없다. 셀프 발급은 `minpm login`(loopback)만 있고 `--device`와 CI OIDC 교환은 없다.
+- 인증은 Bearer 토큰만 쓴다. `npm login` 웹 플로우는 없다. 셀프 발급은 `minpm login`(loopback)만 있고 `--device`는 없다.
+  CI 게시는 npm trusted publishing으로 할 수 있다([CI에서 게시하기](ci-publishing.md)). 호스트 루트 배포와 GitHub Actions만 지원한다.
 - `minpm login`은 `~/.npmrc`만 쓴다. Yarn Modern(`~/.yarnrc.yml`)은 M2에서 Yarn을 검증할 때 더한다.
 - public proxy(npmjs 대리)와 unpublish는 없다.
 
