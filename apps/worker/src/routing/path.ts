@@ -5,6 +5,9 @@ export type RoutingPathResult = { ok: true; path: string } | { ok: false; status
 /** `/-/package/{name}/dist-tags`에서 이름 앞에 오는 세그먼트 */
 const PACKAGE_SEGMENT = "package";
 
+/** `/-/npm/v1/oidc/token/exchange/package/{name}`(npm trusted publishing, ADR-07 §1)에서 이름 앞에 오는 세그먼트 */
+const OIDC_EXCHANGE_SEGMENTS = ["npm", "v1", "oidc", "token", "exchange", "package"];
+
 /**
  * 레지스트리 안의 인코딩된 원본 pathname을 Hono가 라우팅할 정규 경로로 바꾼다.
  *
@@ -28,8 +31,7 @@ export function toRoutingPath(rawPathname: string): RoutingPathResult {
     return notFound();
   }
 
-  // 이름이 시작되는 위치. `/-/ping`, `/-/whoami` 같은 나머지 예약 경로에는 이름이 없다.
-  const nameAt = segments[0] !== RESERVED_SEGMENT ? 0 : segments[1] === PACKAGE_SEGMENT ? 2 : null;
+  const nameAt = nameStart(segments);
   let routed = segments;
   if (nameAt !== null) {
     const split = splitPackagePath(segments.slice(nameAt));
@@ -39,6 +41,18 @@ export function toRoutingPath(rawPathname: string): RoutingPathResult {
     routed = [...segments.slice(0, nameAt), split.rawName, ...split.rest];
   }
   return { ok: true, path: `/${routed.map(encodeURIComponent).join("/")}` };
+}
+
+/** 이름이 시작되는 위치. `/-/ping`, `/-/whoami` 같은 나머지 예약 경로에는 이름이 없다(null). */
+function nameStart(segments: readonly string[]): number | null {
+  if (segments[0] !== RESERVED_SEGMENT) {
+    return 0;
+  }
+  if (segments[1] === PACKAGE_SEGMENT) {
+    return 2;
+  }
+  const oidc = OIDC_EXCHANGE_SEGMENTS.every((segment, i) => segments[i + 1] === segment);
+  return oidc ? OIDC_EXCHANGE_SEGMENTS.length + 1 : null;
 }
 
 function notFound(): RoutingPathResult {

@@ -324,13 +324,15 @@ describe("token create", () => {
     expect(await createToken({ label: "ci", pepperFile: "/p" }, missing.deps)).toBe(1);
   });
 
-  it("--scope 여러 개는 packageScopes가 되고 생략하면 제한 없음이다", async () => {
+  it("--scope 여러 개는 scope grant가 되고 생략하면 제한 없음('all')이다", async () => {
     const scoped = harness();
     await createToken({ label: "ci", scope: ["@acme", "@beta", "@acme"] }, scoped.deps);
-    expect(sqlOf(scoped.calls)).toContain(JSON.stringify({ permission: "read", packageScopes: ["@acme", "@beta"] }));
+    expect(sqlOf(scoped.calls)).toContain("'read', 'listed',");
+    expect(sqlOf(scoped.calls)).toContain("(VALUES ('scope', '@acme'), ('scope', '@beta'))");
     const open = harness();
     await createToken({ label: "ci" }, open.deps);
-    expect(sqlOf(open.calls)).toContain(JSON.stringify({ permission: "read" }));
+    expect(sqlOf(open.calls)).toContain("'read', 'all',");
+    expect(sqlOf(open.calls)).not.toContain("token_grants");
     const bad = harness();
     expect(await createToken({ label: "ci", scope: [" "] }, bad.deps)).toBe(1);
     expect(bad.calls).toHaveLength(0);
@@ -373,7 +375,9 @@ const row = (over: Record<string, unknown> = {}) => ({
   label: "ci",
   subject: null,
   issued_via: "cli",
-  scopes_json: JSON.stringify({ permission: "publish", packageScopes: ["@acme"] }),
+  permission: "publish",
+  package_access: "listed",
+  grants_json: JSON.stringify([["scope", "@acme"]]),
   expires_at: NOW.getTime() + 12 * DAY,
   revoked_at: null,
   created_at: NOW.getTime() - DAY,
@@ -387,7 +391,9 @@ describe("token list", () => {
       row({
         public_id: "expiredexpired01",
         expires_at: NOW.getTime() - 3 * DAY,
-        scopes_json: JSON.stringify({ permission: "read" }),
+        permission: "read",
+        package_access: "all",
+        grants_json: "[]",
       }),
       row({ public_id: "revokedrevoked01", revoked_at: NOW.getTime() - 1000 }),
       row({ public_id: "hoursleft0000001", expires_at: NOW.getTime() + 5 * 3_600_000 }),
@@ -420,13 +426,27 @@ describe("token list", () => {
     expect(h.out()).toContain("evil?[31mred?x");
   });
 
-  it("scopes_json이 깨진 행도 표시하고 나머지는 정상 출력한다", async () => {
-    const h = harness(
-      {},
-      { stdout: json(ok([row({ scopes_json: "{broken" }), row({ public_id: "goodgoodgood0001" })])) },
-    );
+  it("패키지 grant와 빈 목록을 구분해 보여 준다", async () => {
+    const rows = [
+      row({ public_id: "oidcoidcoidc0001", grants_json: JSON.stringify([["package", "@acme/ui"]]) }),
+      row({ public_id: "nothingallowed01", grants_json: "[]" }),
+    ];
+    const h = harness({}, { stdout: json(ok(rows)) });
+    expect(await listTokens({}, h.deps)).toBe(0);
+    expect(h.out()).toMatch(/oidcoidcoidc0001.*publish\s+@acme\/ui\s+active/);
+    expect(h.out()).toMatch(/nothingallowed01.*publish\s+\(none\)\s+active/);
+  });
+
+  it("권한 열이 깨진 행도 표시하고 나머지는 정상 출력한다", async () => {
+    const rows = [
+      row({ permission: null, package_access: "weird" }),
+      row({ public_id: "badgrants0000001", grants_json: "{broken" }),
+      row({ public_id: "goodgoodgood0001" }),
+    ];
+    const h = harness({}, { stdout: json(ok(rows)) });
     expect(await listTokens({}, h.deps)).toBe(0);
     expect(h.out()).toMatch(/abcdefghijklmnop.*\?\s+\?\s+active/);
+    expect(h.out()).toMatch(/badgrants0000001.*publish\s+\?\s+active/);
     expect(h.out()).toContain("goodgoodgood0001");
   });
 
@@ -525,7 +545,7 @@ describe("registerToken (commander)", () => {
     );
     expect(code).toBe(0);
     expect(h.calls[0]?.slice(0, 4)).toEqual(["d1", "execute", "X", "--local"]);
-    expect(sqlOf(h.calls)).toContain('"packageScopes":["@a","@b"]');
+    expect(sqlOf(h.calls)).toContain("('scope', '@a'), ('scope', '@b')");
     expect(h.out()).toBe(`${TOKEN}\n`);
   });
 

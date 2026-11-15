@@ -44,7 +44,11 @@ export interface Registry {
   }): Promise<IssuedToken>;
   revokeToken(id: string): Promise<void>;
   /** 이 레지스트리만 바라보는 npm 호출. token이 null이면 인증 헤더 없이 보낸다. */
-  npm(args: string[], options: { cwd: string; token: string | null; cache?: string }): Promise<RunResult>;
+  /** `env`는 허용 목록 환경에 더할 값이다(예: CI OIDC 흉내). */
+  npm(
+    args: string[],
+    options: { cwd: string; token: string | null; cache?: string; env?: Record<string, string> },
+  ): Promise<RunResult>;
   /** 임시 디렉터리를 만든다(레지스트리 root 아래). */
   mkdir(name: string): Promise<string>;
   /** wrangler dev 로그의 끝부분(마스킹됨). */
@@ -189,6 +193,8 @@ export async function startRegistry(): Promise<Registry> {
           main: join(REPO, "apps/worker/src/index.ts"),
           compatibility_date: await compatibilityDate(),
           vars: { REGISTRY_URL: "" },
+          // 배포 계약과 같다. 없으면 auth 엔드포인트(/-/auth/token, OIDC 교환)는 503으로 닫힌다 (ADR-06 §6).
+          ratelimits: [{ name: "AUTH_RATE_LIMIT", namespace_id: "1001", simple: { limit: 100, period: 60 } }],
           r2_buckets: [{ binding: "BLOBS", bucket_name: "minpm-blobs" }],
           d1_databases: [
             {
@@ -294,7 +300,7 @@ export async function startRegistry(): Promise<Registry> {
         const result = await cli(["token", "revoke", id, ...target]);
         if (result.code !== 0) throw new RunError(`minpm token revoke failed\n${mask(result.stderr)}`);
       },
-      async npm(args, { cwd, token, cache }) {
+      async npm(args, { cwd, token, cache, env: extraEnv }) {
         const cacheDir = cache ?? join(root, "npm-cache");
         rcCounter += 1;
         const userconfig = join(root, "npm-rc", `user-${rcCounter}.npmrc`);
@@ -313,6 +319,7 @@ export async function startRegistry(): Promise<Registry> {
               npm_config_globalconfig: globalconfig,
               npm_config_cache: cacheDir,
               npm_config_registry: url,
+              ...extraEnv,
             }),
             timeoutMs: 180_000,
           },

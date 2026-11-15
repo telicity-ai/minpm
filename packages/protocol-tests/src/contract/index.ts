@@ -7,6 +7,7 @@ export {
   authStoreContract,
   sampleAuthCode,
   sampleTokenRecord,
+  sampleTrustedPublisher,
 } from "./auth-store.contract.ts";
 export { blobStoreContract } from "./blob-store.contract.ts";
 export { metadataStoreContract } from "./metadata-store.contract.ts";

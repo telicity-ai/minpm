@@ -21,6 +21,7 @@ interface AuthAppOptions {
 
 interface IssueTokenOptions {
   permission: "read" | "publish" | "admin";
+  /** scope 단위 제한. 생략하면 제한 없음. */
   packageScopes?: string[];
   label?: string | null;
   expiresAt?: Date;
@@ -75,7 +76,7 @@ export function createAuthApp(options: AuthAppOptions = {}) {
         subject: "test",
         issuedVia: "cli" as const,
         permission: input.permission,
-        packageScopes: input.packageScopes ?? null,
+        grants: input.packageScopes ? { scopes: input.packageScopes, packages: [] } : null,
         createdAt: now,
         expiresAt: input.expiresAt ?? new Date(now.getTime() + 30 * DAY_MS),
         revokedAt: input.revokedAt ?? null,

@@ -46,7 +46,7 @@ export async function authenticate(deps: AuthDeps, authorization: string | null)
       label: record.label,
       scopes: {
         permission: record.permission,
-        ...(record.packageScopes !== null ? { packageScopes: record.packageScopes } : {}),
+        ...(record.grants !== null ? { grants: record.grants } : {}),
       },
     },
   };

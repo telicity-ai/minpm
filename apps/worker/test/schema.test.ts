@@ -30,9 +30,12 @@ describe("D1 schema (§3.2)", () => {
     expect(results.map((r) => r.name)).toEqual([
       "auth_codes",
       "dist_tags",
+      "oidc_jtis",
       "packages",
       "settings",
+      "token_grants",
       "tokens",
+      "trusted_publishers",
       "versions",
     ]);
   });
@@ -54,8 +57,8 @@ describe("D1 schema (§3.2)", () => {
 
   it("tokens는 public_id로 조회하고, 같은 public_id를 두 번 발급할 수 없다 (ADR-06)", async () => {
     const insert = env.DB.prepare(
-      `INSERT INTO tokens (public_id, token_hash, label, subject, issued_via, scopes_json, expires_at, created_at)
-       VALUES (?1, 'h', 'ci', 'ops@example.com', 'cli', '{"permission":"read"}', ?2, ?3)`,
+      `INSERT INTO tokens (public_id, token_hash, label, subject, issued_via, permission, package_access, expires_at, created_at)
+       VALUES (?1, 'h', 'ci', 'ops@example.com', 'cli', 'read', 'all', ?2, ?3)`,
     );
     await env.DB.prepare("DELETE FROM tokens").run();
     await insert.bind("abcdefghijklmnop", NOW + 1000, NOW).run();
@@ -65,8 +68,8 @@ describe("D1 schema (§3.2)", () => {
   it("tokens: 만료 없는 토큰과 알 수 없는 발급 경로는 만들 수 없다 (ADR-06 §4)", async () => {
     const insert = (expires: number | null, via: string) =>
       env.DB.prepare(
-        `INSERT INTO tokens (public_id, token_hash, issued_via, scopes_json, expires_at, created_at)
-         VALUES (?1, 'h', ?2, '{"permission":"read"}', ?3, ?4)`,
+        `INSERT INTO tokens (public_id, token_hash, issued_via, permission, package_access, expires_at, created_at)
+         VALUES (?1, 'h', ?2, 'read', 'all', ?3, ?4)`,
       )
         .bind(crypto.randomUUID(), via, expires, NOW)
         .run();
@@ -77,6 +80,37 @@ describe("D1 schema (§3.2)", () => {
   it("INV-2: blob 정보가 없는 버전은 AVAILABLE이 될 수 없다", async () => {
     await expect(
       env.DB.prepare("INSERT INTO versions (package_id, version, status) VALUES (1, '1.0.0', 'AVAILABLE')").run(),
+    ).rejects.toThrow(/CHECK/);
+  });
+
+  it("tokens에 scopes_json이 없다: 이전 코드는 권한을 넓히지 않고 실패한다 (ADR-07 §5)", async () => {
+    await expect(env.DB.prepare("SELECT scopes_json FROM tokens").all()).rejects.toThrow(/scopes_json/);
+  });
+
+  it("trusted_publishers: 같은 정책은 두 번 넣을 수 없다 (environment NULL 포함)", async () => {
+    await env.DB.prepare("DELETE FROM trusted_publishers").run();
+    const insert = (environment: string | null) =>
+      env.DB.prepare(
+        `INSERT INTO trusted_publishers (package_name, provider, owner, repository, workflow, environment, created_at)
+         VALUES ('@acme/ui', 'github', 'acme', 'ui', 'release.yml', ?1, ?2)`,
+      )
+        .bind(environment, NOW)
+        .run();
+    await insert(null);
+    await expect(insert(null)).rejects.toThrow(/UNIQUE/);
+    await insert("release");
+    await expect(insert("release")).rejects.toThrow(/UNIQUE/);
+    await expect(insert("")).rejects.toThrow(/CHECK/);
+  });
+
+  it("trusted_publishers: 모르는 provider는 넣을 수 없다", async () => {
+    await expect(
+      env.DB.prepare(
+        `INSERT INTO trusted_publishers (package_name, provider, owner, repository, workflow, created_at)
+         VALUES ('@acme/x', 'jenkins', 'acme', 'x', 'release.yml', ?1)`,
+      )
+        .bind(NOW)
+        .run(),
     ).rejects.toThrow(/CHECK/);
   });
 });

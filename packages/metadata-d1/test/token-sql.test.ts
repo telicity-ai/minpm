@@ -9,7 +9,7 @@ const record = (overrides: Partial<TokenRecord> = {}): TokenRecord => ({
   subject: "ops@example.com",
   issuedVia: "cli",
   permission: "publish",
-  packageScopes: ["@acme"],
+  grants: { scopes: ["@acme"], packages: [] },
   createdAt: new Date(1_700_000_000_000),
   expiresAt: new Date(1_702_592_000_000),
   revokedAt: null,
@@ -20,12 +20,11 @@ const NOW = new Date(1_700_000_500_000);
 const INJECTION = "'); DROP TABLE tokens; --";
 
 describe("insertTokenSql", () => {
-  it("한 줄짜리 INSERT 한 문장을 만든다", () => {
-    const sql = insertTokenSql(record());
-    expect(sql).toBe(
-      `INSERT INTO tokens (public_id, token_hash, label, subject, issued_via, scopes_json, expires_at, revoked_at, created_at) VALUES ('cabc123', '${"a".repeat(64)}', 'ci', 'ops@example.com', 'cli', '{"permission":"publish","packageScopes":["@acme"]}', 1702592000000, NULL, 1700000000000)`,
-    );
-    expect(sql).not.toMatch(/[\r\n]/);
+  it("토큰 INSERT와 grant INSERT를 한 줄에 한 문장씩 만든다", () => {
+    expect(insertTokenSql(record()).split("\n")).toEqual([
+      `INSERT INTO tokens (public_id, token_hash, label, subject, issued_via, permission, package_access, expires_at, revoked_at, created_at) VALUES ('cabc123', '${"a".repeat(64)}', 'ci', 'ops@example.com', 'cli', 'publish', 'listed', 1702592000000, NULL, 1700000000000);`,
+      "INSERT OR IGNORE INTO token_grants (token_id, kind, value) SELECT t.id, g.column1, g.column2 FROM tokens AS t, (VALUES ('scope', '@acme')) AS g WHERE t.public_id = 'cabc123';",
+    ]);
   });
 
   it("revokedAt이 있으면 epoch ms로 쓴다", () => {
@@ -40,21 +39,31 @@ describe("insertTokenSql", () => {
     );
   });
 
-  it("packageScopes: null은 키를 생략하고, []는 그대로 쓴다", () => {
-    expect(insertTokenSql(record({ packageScopes: null }))).toContain(`'{"permission":"publish"}'`);
-    expect(insertTokenSql(record({ packageScopes: [] }))).toContain(`'{"permission":"publish","packageScopes":[]}'`);
-    expect(insertTokenSql(record({ packageScopes: ["@a", "@b"] }))).toContain(`"packageScopes":["@a","@b"]`);
+  it("grants: null은 'all' 한 문장, 빈 목록은 'listed' 한 문장(아무것도 허용하지 않음)", () => {
+    const all = insertTokenSql(record({ grants: null }));
+    expect(all).toContain("'publish', 'all',");
+    expect(all).not.toMatch(/[\r\n]/);
+    const none = insertTokenSql(record({ grants: { scopes: [], packages: [] } }));
+    expect(none).toContain("'publish', 'listed',");
+    expect(none).not.toMatch(/[\r\n]/);
+  });
+
+  it("scope와 패키지 grant를 한 문장에 넣고 중복은 없앤다", () => {
+    const sql = insertTokenSql(record({ grants: { scopes: ["@a", "@b", "@a"], packages: ["@c/d", "left-pad"] } }));
+    expect(sql).toContain("(VALUES ('scope', '@a'), ('scope', '@b'), ('package', '@c/d'), ('package', 'left-pad'))");
   });
 
   it("작은따옴표를 두 배로 이스케이프한다", () => {
     const sql = insertTokenSql(record({ label: "O'Brien", subject: INJECTION }));
     expect(sql).toContain("'O''Brien'");
     expect(sql).toContain("'''); DROP TABLE tokens; --'");
-    expect(sql).not.toMatch(/[\r\n]/);
+    expect(sql.split("\n")).toHaveLength(2);
   });
 
-  it("scope 값의 작은따옴표도 이스케이프한다", () => {
-    expect(insertTokenSql(record({ packageScopes: ["@o'x"] }))).toContain(`"packageScopes":["@o''x"]`);
+  it("grant 값의 작은따옴표도 이스케이프한다", () => {
+    expect(insertTokenSql(record({ grants: { scopes: ["@o'x"], packages: [INJECTION] } }))).toContain(
+      "('scope', '@o''x'), ('package', '''); DROP TABLE tokens; --')",
+    );
   });
 
   it("유니코드는 그대로 둔다", () => {
@@ -67,10 +76,9 @@ describe("insertTokenSql", () => {
     expect(() => insertTokenSql(record({ publicId: `a${c}b` }))).toThrow(/publicId/);
   });
 
-  it("scope 문자열의 제어 문자는 JSON이 이스케이프해 한 줄로 남는다", () => {
-    const sql = insertTokenSql(record({ packageScopes: ["@a\nb"] }));
-    expect(sql).not.toMatch(/[\r\n]/);
-    expect(sql).toContain(String.raw`@a\nb`);
+  it("grant 값의 제어 문자는 거부한다 (문장을 나눌 수 없다)", () => {
+    expect(() => insertTokenSql(record({ grants: { scopes: ["@a\nb"], packages: [] } }))).toThrow(/grants.scopes/);
+    expect(() => insertTokenSql(record({ grants: { scopes: [], packages: ["a\rb"] } }))).toThrow(/grants.packages/);
   });
 
   it("잘못된 tokenHash를 거부하고 값을 메시지에 넣지 않는다", () => {
@@ -102,9 +110,13 @@ describe("insertTokenSql", () => {
     expect(() => insertTokenSql(record({ permission: "root" as never }))).toThrow(/permission/);
   });
 
-  it("packageScopes가 문자열 배열이 아니면 거부한다", () => {
-    expect(() => insertTokenSql(record({ packageScopes: [1] as never }))).toThrow(/packageScopes/);
-    expect(() => insertTokenSql(record({ packageScopes: "@acme" as never }))).toThrow(/packageScopes/);
+  it("grants가 문자열 배열 두 개가 아니면 거부한다", () => {
+    expect(() => insertTokenSql(record({ grants: { scopes: [1], packages: [] } as never }))).toThrow(/grants.scopes/);
+    expect(() => insertTokenSql(record({ grants: { scopes: "@acme", packages: [] } as never }))).toThrow(
+      /grants.scopes/,
+    );
+    expect(() => insertTokenSql(record({ grants: { scopes: [] } as never }))).toThrow(/grants.packages/);
+    expect(() => insertTokenSql(record({ grants: "@acme" as never }))).toThrow(/grants/);
   });
 });
 
@@ -112,7 +124,7 @@ describe("listTokensSql", () => {
   it("해시를 고르지 않고 정해진 열을 결정적 순서로 조회한다", () => {
     const sql = listTokensSql();
     expect(sql).toBe(
-      "SELECT public_id, label, subject, issued_via, scopes_json, expires_at, revoked_at, created_at FROM tokens ORDER BY created_at DESC, id DESC",
+      "SELECT t.public_id, t.label, t.subject, t.issued_via, t.permission, t.package_access, (SELECT json_group_array(json_array(g.kind, g.value)) FROM token_grants AS g WHERE g.token_id = t.id) AS grants_json, t.expires_at, t.revoked_at, t.created_at FROM tokens AS t ORDER BY t.created_at DESC, t.id DESC",
     );
     expect(sql).not.toContain("token_hash");
     expect(sql).not.toContain("*");

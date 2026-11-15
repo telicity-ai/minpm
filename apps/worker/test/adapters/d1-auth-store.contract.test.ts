@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { D1AuthStore } from "@minpm/metadata-d1";
 import { insertTokenSql, listTokensSql, revokeTokenSql, revokeTokensBySubjectSql } from "@minpm/metadata-d1/token-sql";
+import { insertTrustedPublisherSql } from "@minpm/metadata-d1/trust-sql";
 import { authStoreContract, sampleAuthCode, sampleTokenRecord } from "@minpm/protocol-tests/contract";
 import { describe, expect, it } from "vitest";
 
@@ -8,6 +9,11 @@ authStoreContract("d1", () => ({
   store: new D1AuthStore(env.DB),
   seed: async (record) => {
     await env.DB.exec(insertTokenSql(record));
+  },
+  seedTrustedPublisher: async (record) => {
+    const row = await env.DB.prepare(insertTrustedPublisherSql(record, 10)).first<{ id: number }>();
+    if (row === null) throw new Error("trusted publisher was not inserted");
+    return row.id;
   },
 }));
 
@@ -26,7 +32,11 @@ describe("D1AuthStore (D1 고유)", () => {
 
   it("주입 시도 문자열이 그대로 왕복하고 테이블이 살아 있다", async () => {
     for (const text of [INJECTION, "''", "O'Brien", "한글 🚀 ü"]) {
-      const record = sampleTokenRecord({ label: text, subject: `${text}-${uniq()}`, packageScopes: [`@${text}`] });
+      const record = sampleTokenRecord({
+        label: text,
+        subject: `${text}-${uniq()}`,
+        grants: { scopes: [`@${text}`], packages: [`@${text}/x`] },
+      });
       await env.DB.exec(insertTokenSql(record));
       expect(await store().findTokenByPublicId(record.publicId)).toEqual(record);
     }
@@ -34,10 +44,14 @@ describe("D1AuthStore (D1 고유)", () => {
     expect(count?.n).toBeGreaterThan(0);
   });
 
-  it("빈 배열 packageScopes는 []로 왕복한다", async () => {
-    const record = sampleTokenRecord({ packageScopes: [] });
+  it("빈 grants는 'listed'와 grant 없음으로 저장되고 그대로 왕복한다", async () => {
+    const record = sampleTokenRecord({ grants: { scopes: [], packages: [] } });
     await env.DB.exec(insertTokenSql(record));
-    expect((await store().findTokenByPublicId(record.publicId))?.packageScopes).toEqual([]);
+    expect((await store().findTokenByPublicId(record.publicId))?.grants).toEqual({ scopes: [], packages: [] });
+    const row = await env.DB.prepare("SELECT package_access FROM tokens WHERE public_id = ?1")
+      .bind(record.publicId)
+      .first<{ package_access: string }>();
+    expect(row?.package_access).toBe("listed");
   });
 
   describe("token_hash는 소문자 hex 64자 문자열 그대로 보존된다", () => {
@@ -143,13 +157,66 @@ describe("D1AuthStore (D1 고유)", () => {
         "label",
         "subject",
         "issued_via",
-        "scopes_json",
+        "permission",
+        "package_access",
+        "grants_json",
         "expires_at",
         "revoked_at",
         "created_at",
       ]);
       expect(row).not.toHaveProperty("token_hash");
     }
+  });
+
+  it("purgeExpiredOidcTokens는 grant 행도 함께 지운다 (ON DELETE CASCADE)", async () => {
+    const record = sampleTokenRecord({
+      issuedVia: "oidc",
+      grants: { scopes: [], packages: [`@acme/cascade-${uniq()}`] },
+      expiresAt: new Date("2001-01-01T00:00:00.000Z"),
+    });
+    await store().insertToken(record);
+    const grantsOf = () =>
+      env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM token_grants WHERE token_id = (SELECT id FROM tokens WHERE public_id = ?1)",
+      )
+        .bind(record.publicId)
+        .first<{ n: number }>();
+    expect((await grantsOf())?.n).toBe(1);
+    await store().purgeExpiredOidcTokens(new Date("2001-01-02T00:00:00.000Z"));
+    expect(await store().findTokenByPublicId(record.publicId)).toBeNull();
+    const orphans = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM token_grants WHERE token_id NOT IN (SELECT id FROM tokens)",
+    ).first<{ n: number }>();
+    expect(orphans?.n).toBe(0);
+  });
+
+  it("insertToken은 토큰과 grant를 한 트랜잭션으로 쓴다: 토큰이 실패하면 grant도 남지 않는다", async () => {
+    const record = sampleTokenRecord({ grants: { scopes: [], packages: [`@acme/tx-${uniq()}`] } });
+    await store().insertToken(record);
+    await expect(
+      store().insertToken({ ...record, grants: { scopes: ["@evil"], packages: ["@evil/x"] } }),
+    ).rejects.toThrow();
+    expect((await store().findTokenByPublicId(record.publicId))?.grants).toEqual(record.grants);
+  });
+
+  it("useOidcJti는 그 시점에 만료된 jti를 지운다", async () => {
+    const jti = `jti-${uniq()}`;
+    const issuer = "https://token.actions.githubusercontent.com";
+    const first = {
+      issuer,
+      jti,
+      expiresAt: new Date("2026-01-01T00:05:00.000Z"),
+      usedAt: new Date("2026-01-01T00:00:00.000Z"),
+    };
+    expect(await store().useOidcJti(first)).toBe(true);
+    // 만료 뒤에 다른 jti를 쓰면 정리되고, 같은 값을 다시 쓸 수 있게 된다(그 JWT는 이미 만료라 교환까지 가지 못한다).
+    expect(
+      await store().useOidcJti({ ...first, jti: `jti-${uniq()}`, usedAt: new Date("2026-01-01T00:06:00.000Z") }),
+    ).toBe(true);
+    const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM oidc_jtis WHERE jti = ?1")
+      .bind(jti)
+      .first<{ n: number }>();
+    expect(row?.n).toBe(0);
   });
 
   it("saveAuthCode는 그 시점에 만료된 code를 지우고 나머지는 남긴다", async () => {
@@ -183,14 +250,15 @@ describe("D1AuthStore (D1 고유)", () => {
         label: null,
         subject: null,
         issued_via: "cli",
-        scopes_json: '{"permission":"publish"}',
+        permission: "publish",
+        package_access: "all",
         expires_at: 1_769_000_000_000,
         revoked_at: null,
         created_at: 1_767_000_000_000,
         ...over,
       };
       await env.DB.prepare(
-        "INSERT INTO tokens (public_id, token_hash, label, subject, issued_via, scopes_json, expires_at, revoked_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO tokens (public_id, token_hash, label, subject, issued_via, permission, package_access, expires_at, revoked_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
       )
         .bind(
           row.public_id,
@@ -198,7 +266,8 @@ describe("D1AuthStore (D1 고유)", () => {
           row.label,
           row.subject,
           row.issued_via,
-          row.scopes_json,
+          row.permission,
+          row.package_access,
           row.expires_at,
           row.revoked_at,
           row.created_at,
@@ -207,14 +276,16 @@ describe("D1AuthStore (D1 고유)", () => {
       return publicId;
     }
 
+    async function errorOf(publicId: string): Promise<Error | null> {
+      return store()
+        .findTokenByPublicId(publicId)
+        .then(
+          () => null,
+          (e: unknown) => e as Error,
+        );
+    }
+
     it.each([
-      ["scopes_json이 JSON이 아님", { scopes_json: "not json" }],
-      ["scopes_json이 객체가 아님", { scopes_json: "[]" }],
-      ["scopes_json이 null", { scopes_json: "null" }],
-      ["permission이 유니온 밖", { scopes_json: '{"permission":"root"}' }],
-      ["permission이 없음", { scopes_json: "{}" }],
-      ["packageScopes가 문자열 배열이 아님", { scopes_json: '{"permission":"read","packageScopes":[1]}' }],
-      ["packageScopes가 배열이 아님", { scopes_json: '{"permission":"read","packageScopes":"@acme"}' }],
       ["expires_at이 정수가 아님", { expires_at: 1.5 }],
       ["created_at이 문자열", { created_at: "yesterday" }],
       ["revoked_at이 정수가 아님", { revoked_at: 2.5 }],
@@ -223,20 +294,38 @@ describe("D1AuthStore (D1 고유)", () => {
       ["revoked_at이 Date 범위 밖", { revoked_at: 8.7e15 }],
     ] as const)("%s", async (_name, over) => {
       const publicId = await insertRaw(over);
-      const error = await store()
-        .findTokenByPublicId(publicId)
-        .then(
-          () => null,
-          (e: unknown) => e as Error,
-        );
+      const error = await errorOf(publicId);
       expect(error).toBeInstanceOf(Error);
       expect(error?.message).toContain(publicId);
       expect(error?.message).not.toContain("0".repeat(64));
     });
 
-    it("issued_via가 유니온 밖이면 (CHECK 제약을 우회해 넣은 경우) 오류", async () => {
-      // 스키마의 CHECK가 막으므로 삽입 자체가 실패한다. 어댑터까지 오는 경로는 없지만 제약이 살아 있음을 확인한다.
-      await expect(insertRaw({ issued_via: "bogus" })).rejects.toThrow();
+    it.each([
+      ["issued_via", { issued_via: "bogus" }],
+      ["permission", { permission: "root" }],
+      ["package_access", { package_access: "some" }],
+      ["package_access NULL", { package_access: null }],
+    ])("%s가 유니온 밖이면 CHECK·NOT NULL 제약이 삽입을 막는다", async (_name, over) => {
+      // 스키마가 막으므로 어댑터까지 오는 경로는 없다. Worker와 CLI 두 쓰기 경로가 함께 기대는 제약이 살아 있음을 확인한다.
+      await expect(insertRaw(over)).rejects.toThrow();
+    });
+
+    it("grant의 kind가 유니온 밖이면 CHECK 제약이 막는다", async () => {
+      const publicId = await insertRaw({ package_access: "listed" });
+      await expect(
+        env.DB.prepare(
+          "INSERT INTO token_grants (token_id, kind, value) SELECT id, 'everything', '*' FROM tokens WHERE public_id = ?1",
+        )
+          .bind(publicId)
+          .run(),
+      ).rejects.toThrow(/CHECK/);
+      expect((await store().findTokenByPublicId(publicId))?.grants).toEqual({ scopes: [], packages: [] });
+    });
+
+    it("없는 토큰을 가리키는 grant는 넣을 수 없다 (FOREIGN KEY)", async () => {
+      await expect(
+        env.DB.prepare("INSERT INTO token_grants (token_id, kind, value) VALUES (987654321, 'scope', '@acme')").run(),
+      ).rejects.toThrow(/FOREIGN KEY/);
     });
   });
 });

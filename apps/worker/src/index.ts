@@ -1,4 +1,5 @@
 import { handleRequest } from "./app.ts";
+import { purgeExpiredOidcTokens } from "./oidc-cleanup.ts";
 import { reconcileStaging } from "./reconcile.ts";
 
 /**
@@ -16,5 +17,6 @@ export default {
   },
   scheduled(_controller, env, ctx) {
     ctx.waitUntil(reconcileStaging(env));
+    ctx.waitUntil(purgeExpiredOidcTokens(env));
   },
 } satisfies ExportedHandler<Env>;

@@ -87,7 +87,7 @@ export async function exchangeAuthCode(
     subject: record.subject,
     issuedVia: "web",
     permission: record.permission,
-    packageScopes: null,
+    grants: null,
     createdAt: now,
     expiresAt: expiry.expiresAt,
     revokedAt: null,

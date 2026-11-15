@@ -1,4 +1,4 @@
-import type { AuthDeps, Principal, RegistryDeps } from "@minpm/registry-core";
+import type { AuthDeps, GitHubOidcClaims, PackageName, Principal, RegistryDeps } from "@minpm/registry-core";
 
 export interface RequestContext {
   request: Request;
@@ -30,4 +30,13 @@ export interface FlowContext {
 /** `auth: "access"` 라우트의 핸들러가 받는 값. 게이트가 Access JWT를 검증한 뒤에만 만든다. */
 export interface AccessContext extends FlowContext {
   identity: AccessIdentity;
+}
+
+/**
+ * `auth: "oidc"` 라우트(CI OIDC 교환, ADR-07)의 핸들러가 받는 값.
+ * 게이트가 패키지 이름과 OIDC JWT 서명·`iss`·`aud`·`exp`를 검증한 뒤에만 만든다.
+ */
+export interface OidcContext extends FlowContext {
+  pkg: PackageName;
+  claims: GitHubOidcClaims;
 }
