@@ -32,7 +32,8 @@
 - 내부 패키지는 빌드 없이 TS 소스(`exports: ./src/index.ts`)를 내보낸다. 번들은 wrangler(esbuild)와 tsdown(CLI)이 한다.
   외부 배포 프로젝트(`examples/deployment`)도 npm에서 받은 이 소스를 wrangler로 번들한다. 그래서 `@minpm/worker`와
   그 런타임 의존 패키지는 `files`를 `src`(metadata-d1은 `migrations`도)로 제한한다. 런타임 의존 패키지를 새로 만들면 `files`도 적는다.
-- `@minpm/worker`의 default export(`fetch`, `scheduled`)와 바인딩 이름(`BLOBS`, `DB`, `REGISTRY_URL`, `TOKEN_PEPPER`)은
+- `@minpm/worker`의 default export(`fetch`, `scheduled`)와 바인딩 이름(`BLOBS`, `DB`, `REGISTRY_URL`, `TOKEN_PEPPER`,
+  `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `AUTH_RATE_LIMIT`)은
   외부 배포 프로젝트와의 계약이다(`docs/operations/deploy.md`). 바꾸면 `examples/deployment/wrangler.jsonc`와 배포 문서를 함께 고친다.
 - `registry-core`, `storage-ports`는 런타임 중립이다(`lib: WebWorker`). Node/Workers 전용 API를 쓰지 않는다.
 - import는 `.ts` 확장자를 붙인다.
@@ -44,6 +45,8 @@
 
 - INV-4: 인증 전에는 R2/D1을 조회하지 않는다. 모든 라우트는 `apps/worker/src/routes/index.ts`에서 `permission`을 필수로 선언하고(생략하면 컴파일 오류),
   `routing/define.ts`의 `serve()`가 인증을 통과하기 전에는 핸들러와 `deps`를 만들지 않는다. 인증 게이트는 fail-closed다.
+  토큰 없이 받는 auth 엔드포인트(`minpm login` 등)는 `permission: null`과 `auth`(`flow`/`access`)를 함께 선언한다.
+  그 핸들러는 패키지 포트 없이 `AuthDeps`만 받는다(ADR-06 §6). `access`는 Access JWT 검증, `flow`는 rate limit을 게이트가 먼저 한다.
 - worker는 Hono를 쓴다. 인코딩된 원본 pathname은 라우팅 전에 `routing/path.ts`의 `toRoutingPath()`가 세그먼트별로 정확히 한 번만 디코딩하고
   패키지 이름을 한 세그먼트로 합친 뒤, Hono의 `getPath` 옵션으로 그 정규 경로를 넘긴다. Hono가 원본 경로를 직접 디코딩·라우팅하게 하지 않는다.
   라우팅을 바꾸면 `test/routing.differential.test.ts`(오라클: `test/support/legacy-router.ts`)가 통과해야 한다.

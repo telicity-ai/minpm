@@ -13,6 +13,7 @@ import type { RequestContext } from "../../src/context.ts";
 import { errorResponse } from "../../src/http.ts";
 import { routes } from "../../src/routes/index.ts";
 import { createApp, type RouteDef } from "../../src/routing/define.ts";
+import { unusedAuthFlow } from "./auth-flow-fixture.ts";
 
 /**
  * 라우트 단위 테스트용 공용 하네스. 어느 기능도 소유하지 않는 고정 파일이다 (docs/plan/m1.md).
@@ -90,6 +91,7 @@ export function createTestApp(options: TestAppOptions): TestApp {
         principal: options.principal,
         registryUrl: bindings.registryUrl,
       }),
+      unusedAuthFlow,
     ),
   );
   const testEnv: Env = { ...env, REGISTRY_URL: "" };

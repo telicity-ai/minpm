@@ -22,3 +22,6 @@ export const TOKEN_TTL_DAYS = {
   publish: { default: 30, max: 90 },
   admin: { default: 7, max: 30 },
 } as const;
+
+/** `minpm login`의 일회용 code 수명 (ADR-06 §3). 승인 직후 CLI가 바로 교환하므로 짧게 둔다. */
+export const AUTH_CODE_TTL_MS = 60 * 1000;

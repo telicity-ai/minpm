@@ -1,4 +1,5 @@
 export type {
+  AuthCodeRecord,
   AuthStore,
   TokenIssuedVia,
   TokenPermission,

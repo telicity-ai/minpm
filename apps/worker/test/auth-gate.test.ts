@@ -146,6 +146,9 @@ describe("auth gate order (INV-4)", () => {
           findTokenByPublicId: async () => {
             throw new Error("store down");
           },
+          insertToken: async () => {},
+          saveAuthCode: async () => {},
+          takeAuthCode: async () => null,
         },
       });
       const { token } = await generateToken("test-pepper");

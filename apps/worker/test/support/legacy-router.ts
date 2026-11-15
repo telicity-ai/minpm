@@ -31,6 +31,9 @@ import {
 export type Route =
   | { name: "ping" }
   | { name: "whoami" }
+  | { name: "web.authorize" }
+  | { name: "web.authorize.decide" }
+  | { name: "auth.token" }
   | { name: "packument"; pkg: PackageName }
   | { name: "version"; pkg: PackageName; version: string }
   | { name: "tarball"; pkg: PackageName; filename: string }
@@ -43,6 +46,9 @@ export type Route =
 export const ROUTE_PERMISSIONS: Record<Route["name"], Permission | null> = {
   ping: null,
   whoami: "read",
+  "web.authorize": null,
+  "web.authorize.decide": null,
+  "auth.token": null,
   packument: "read",
   version: "read",
   tarball: "read",
@@ -83,6 +89,15 @@ function matchSpecial(method: string, segments: string[]): MatchResult {
   }
   if (rest.length === 0 && first === "whoami") {
     return byMethod(method, { GET: () => route({ name: "whoami" }) });
+  }
+  if (rest.length === 1 && first === "web" && rest[0] === "authorize") {
+    return byMethod(method, {
+      GET: () => route({ name: "web.authorize" }),
+      POST: () => route({ name: "web.authorize.decide" }),
+    });
+  }
+  if (rest.length === 1 && first === "auth" && rest[0] === "token") {
+    return byMethod(method, { POST: () => route({ name: "auth.token" }) });
   }
   if (first !== "package") {
     return { kind: "not-found" };
