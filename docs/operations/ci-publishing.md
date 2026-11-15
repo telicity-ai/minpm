@@ -15,6 +15,10 @@ npmjs.com의 [trusted publishing](https://docs.npmjs.com/trusted-publishers)과 
 - GitHub-hosted runner. self-hosted runner와 GitHub Enterprise의 사용자 지정 issuer는 지원하지 않는다(npmjs.com과 같다).
 - 게시 명령은 `npm publish`다. pnpm·Yarn·Bun이 같은 교환을 하는지는 확인하지 않았다. 이 매니저를 쓰는 프로젝트도 게시 단계만 `npm publish`로 한다.
 - 배포에 `AUTH_RATE_LIMIT` 바인딩이 있어야 한다([배포 계약](deploy.md#env-계약)). 없으면 교환은 503이다.
+- `npm publish` 한 번이 교환을 한 번 부르고, 교환에는 IP·라우트별 요청 상한이 걸린다. 예시 설정(`simple: { limit: 10, period: 60 }`)이면
+  한 job에서 1분 안에 패키지를 10개 넘게 게시할 때 11번째부터 429가 나고, npm은 조용히 저장된 토큰으로 넘어가 401로 실패한다.
+  workspace·monorepo를 한 job에서 게시한다면 배포 프로젝트의 `ratelimits`에서 `limit`을 게시할 패키지 수보다 넉넉히 올리거나 게시를 여러 job으로 나눈다.
+  GitHub-hosted runner는 여러 조직이 IP 대역을 함께 쓰므로 상한을 너무 낮게 두지 않는다.
 
 ## 1. 신뢰 정책 등록 (운영자)
 
