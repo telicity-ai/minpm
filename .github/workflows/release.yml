@@ -1,0 +1,34 @@
+# main에 changeset이 쌓이면 "Version Packages" PR을 연다. 그 PR을 머지하면 npm에 올린다.
+# npm 인증은 trusted publishing(OIDC)이다. 저장소에 npm 토큰을 두지 않는다 (docs/operations/release.md).
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+concurrency: release-${{ github.ref }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      # npm trusted publishing과 provenance에 필요하다.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      # trusted publishing은 npm 11.5 이상이 필요하다. Node 24에 들어 있는 npm을 쓴다.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - run: bun install --frozen-lockfile
+      - uses: changesets/action@v1
+        with:
+          version: bun run version-packages
+          publish: bun run release
+          title: "chore(release): version packages"
+          commit: "chore(release): version packages"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

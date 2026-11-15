@@ -16,6 +16,7 @@
     ],
     "catalog": {
       "@biomejs/biome": "^2.6.7",
+      "@changesets/cli": "3.0.3",
       "@cloudflare/vitest-plugin": "^1.8.1",
       "@cloudflare/workers-types": "^5.20261113.1",
       "@commitlint/cli": "^21.2.4",
@@ -47,10 +48,14 @@
     "deps:graph": "depcruise packages apps --config .dependency-cruiser.cjs --include-only \"^(apps|packages)/\" --exclude \"(^|/)(test|node_modules)/|\\\\.(config|d)\\\\.ts$|package\\\\.json$\" --output-type mermaid",
     "knip": "knip",
     "check": "bun run lint && bun run typecheck && bun run deps && bun run knip && bun run test",
-    "dev": "bun run --filter @minpm/worker dev"
+    "dev": "bun run --filter @minpm/worker dev",
+    "changeset": "changeset",
+    "version-packages": "changeset version && bun install",
+    "release": "bun scripts/publish.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "catalog:",
+    "@changesets/cli": "catalog:",
     "@commitlint/cli": "catalog:",
     "@commitlint/config-conventional": "catalog:",
     "@swc/core": "catalog:",
