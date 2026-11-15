@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import type { Command } from "commander";
 
 export interface WranglerResult {
   exitCode: number;
@@ -75,6 +76,46 @@ export interface D1Target {
   database: string;
   config?: string | undefined;
   local: boolean;
+}
+
+/** `minpm token`·`minpm trust`가 함께 쓰는 D1 대상 옵션. */
+export interface TargetOptions {
+  database?: string;
+  config?: string;
+  local?: boolean;
+}
+
+const DEFAULT_DATABASE = "DB";
+// `-`로 시작하는 값은 wrangler가 옵션으로 해석할 수 있어 database는 식별자 형태만, config는 `-` 시작만 거부한다.
+const DATABASE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
+
+export function targetOf(options: TargetOptions): D1Target {
+  const database = options.database ?? DEFAULT_DATABASE;
+  if (!DATABASE_NAME.test(database)) {
+    throw new CliError(
+      "--database must be a D1 database name, binding or id (letters, digits, '_' and '-', not starting with '-').",
+    );
+  }
+  if (options.config?.startsWith("-")) {
+    throw new CliError("--config must not start with '-'. Prefix relative paths with ./");
+  }
+  return { database, config: options.config, local: options.local === true };
+}
+
+export function withTargetOptions(command: Command): Command {
+  return command
+    .option("--database <name>", "D1 database name or binding for wrangler", DEFAULT_DATABASE)
+    .option("--config <path>", "path to the wrangler config file")
+    .option("--local", "use the local D1 instead of the remote one");
+}
+
+/** SQL 생성 함수는 제어 문자 등 잘못된 값에 Error를 던진다. 사용자 입력 오류로 바꿔 알린다. */
+export function buildSql(build: () => string): string {
+  try {
+    return build();
+  } catch (error) {
+    throw new CliError(`Invalid value: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 /** `wrangler d1 execute`를 실행하고 `--json` 결과(문장별 결과 배열)를 돌려준다. 실패는 CliError. */

@@ -21,7 +21,7 @@ const PORTS = "^packages/storage-ports/src/";
 const ADAPTERS = "^packages/(storage-r2|metadata-d1)/";
 const WORKER_SRC = "^apps/worker/src/";
 const TESTS = "(^|/)test/";
-const TOKEN_SQL = "^packages/metadata-d1/src/token-sql\\.ts$";
+const OPERATOR_SQL = "^packages/metadata-d1/src/(token|trust)-sql\\.ts$";
 const TEST_SUPPORT = "^packages/protocol-tests/src/(memory|contract)/";
 
 module.exports = {
@@ -83,8 +83,9 @@ module.exports = {
         "다른 곳에서 R2/D1 어댑터를 import하면 usecases가 저장소에 묶인다.",
       severity: "error",
       from: { pathNot: ["^apps/worker/src/deps\\.ts$", ADAPTERS, TESTS] },
-      // token-sql은 운영자 CLI가 `@minpm/metadata-d1/token-sql`로 가져가는 순수 SQL 문자열 함수다. 어댑터 클래스가 아니다.
-      to: { path: ADAPTERS, pathNot: TOKEN_SQL },
+      // token-sql·trust-sql은 운영자 CLI가 `@minpm/metadata-d1/token-sql`·`/trust-sql`로 가져가는 순수 SQL 문자열 함수다.
+      // 어댑터 클래스가 아니다.
+      to: { path: ADAPTERS, pathNot: OPERATOR_SQL },
     },
     {
       name: "test-support-uses-ports-only",
