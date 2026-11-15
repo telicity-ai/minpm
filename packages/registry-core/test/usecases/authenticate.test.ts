@@ -20,7 +20,7 @@ async function seed(
     subject: null,
     issuedVia: "cli",
     permission: "publish",
-    packageScopes: null,
+    grants: null,
     createdAt: new Date("2026-05-01T00:00:00.000Z"),
     expiresAt: FUTURE,
     revokedAt: null,
@@ -48,21 +48,26 @@ describe("authenticate", () => {
     });
   });
 
-  it("packageScopes가 있으면 그대로 담는다", async () => {
+  it("grants가 있으면 그대로 담는다", async () => {
     const deps = withNow(createMemoryAuthDeps());
-    const { token } = await seed(deps, { packageScopes: ["@acme", "@beta"], permission: "read", label: null });
+    const grants = { scopes: ["@acme", "@beta"], packages: ["@gamma/x"] };
+    const { token } = await seed(deps, { grants, permission: "read", label: null });
     const result = await authenticate(deps, `Bearer ${token}`);
-    expect(result).toMatchObject({
-      ok: true,
-      principal: { label: null, scopes: { permission: "read", packageScopes: ["@acme", "@beta"] } },
-    });
+    expect(result).toMatchObject({ ok: true, principal: { label: null, scopes: { permission: "read", grants } } });
   });
 
-  it("packageScopes가 null이면 키 자체가 없다", async () => {
+  it("빈 grants도 그대로 담는다 (제한 없음으로 바뀌지 않는다)", async () => {
+    const deps = withNow(createMemoryAuthDeps());
+    const { token } = await seed(deps, { grants: { scopes: [], packages: [] } });
+    const result = await authenticate(deps, `Bearer ${token}`);
+    expect(result).toMatchObject({ ok: true, principal: { scopes: { grants: { scopes: [], packages: [] } } } });
+  });
+
+  it("grants가 null이면 키 자체가 없다", async () => {
     const deps = withNow(createMemoryAuthDeps());
     const { token } = await seed(deps);
     const result = await authenticate(deps, `Bearer ${token}`);
-    expect(result.ok && "packageScopes" in result.principal.scopes).toBe(false);
+    expect(result.ok && "grants" in result.principal.scopes).toBe(false);
   });
 
   it("principal에 해시나 secret을 담지 않는다", async () => {
