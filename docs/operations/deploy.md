@@ -267,6 +267,8 @@ MINPM_READ_TOKEN="$(minpm token create --label dev-read --permission read --scop
 3. 애플리케이션의 AUD 태그와 팀 도메인을 배포 프로젝트 `wrangler.jsonc`의 `ACCESS_AUD`, `ACCESS_TEAM_DOMAIN`에 적고 다시 배포한다.
 
 - **Access를 레지스트리 전체에 걸지 않는다.** 패키지 매니저는 SSO 로그인을 처리하지 못하므로 npm API 경로는 minpm 토큰으로만 인증한다.
+  상위 도메인(`*.example.com`, `example.com`)에 이미 Access 애플리케이션이 있으면 레지스트리 주소도 그 정책에 걸려 install·publish가 로그인 페이지로 리디렉션된다.
+  이때는 레지스트리 경로에 Bypass 정책을 두고 `/-/web/*`만 위 애플리케이션으로 보호한다. Access가 앞에서 막은 요청은 Worker에 닿지 않으므로 Worker 쪽에서는 고칠 수 없다.
 - Worker는 Access가 붙여 주는 `Cf-Access-Jwt-Assertion`의 서명·`iss`·`aud`·`exp`를 직접 검증한다. `workers_dev`·`preview_urls`를 켜면 Access를 거치지 않는 주소가 생기므로 이 기능에서는 **반드시 끈다.**
 - `ratelimits`의 `AUTH_RATE_LIMIT` 바인딩은 `examples/deployment/wrangler.jsonc`의 값을 그대로 둔다. 상한(`simple.limit`)은 바꿔도 된다.
 
