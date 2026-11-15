@@ -23,7 +23,8 @@
     "@minpm/metadata-d1": "workspace:*",
     "@minpm/registry-core": "workspace:*",
     "@minpm/storage-r2": "workspace:*",
-    "hono": "catalog:"
+    "hono": "catalog:",
+    "jose": "catalog:"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "catalog:",
