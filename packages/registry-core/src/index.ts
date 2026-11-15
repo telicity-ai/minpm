@@ -18,12 +18,20 @@ export {
   unauthorized,
 } from "./domain/errors.ts";
 export {
+  AUTH_CODE_TTL_MS,
   MAX_JSON_DEPTH,
   MAX_PUBLISH_BODY_BYTES,
   MAX_TARBALL_BYTES,
   STAGING_LEASE_MS,
   TOKEN_TTL_DAYS,
 } from "./domain/limits.ts";
+export {
+  type AuthorizeRequest,
+  type AuthorizeRequestResult,
+  createLoginRequest,
+  parseAuthorizeRequest,
+  SELF_ISSUE_PERMISSION,
+} from "./domain/login.ts";
 export { type PackageName, type PackageNameResult, parsePackageName } from "./domain/package-name.ts";
 export { type PackagePathSplit, RESERVED_SEGMENT, splitPackagePath } from "./domain/package-path.ts";
 export type { AbbreviatedPackument, Packument, VersionDist, VersionManifestDoc } from "./domain/packument.ts";
@@ -51,6 +59,7 @@ export {
 // usecases
 export { type AuthResult, authenticate } from "./usecases/authenticate.ts";
 export type { AuthDeps, RegistryDeps } from "./usecases/deps.ts";
+export { type ExchangeResult, exchangeAuthCode, issueAuthCode } from "./usecases/login.ts";
 export { type PublishInput, type PublishResult, publish } from "./usecases/publish.ts";
 export {
   ABBREVIATED_PACKUMENT_MEDIA_TYPE,
