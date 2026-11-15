@@ -166,6 +166,40 @@ describe.skipIf(!ENABLED)("npm", () => {
     expect(response.status).toBe(409);
   });
 
+  it("trusted publishing: npm이 OIDC 교환 엔드포인트를 부르고, 거부되면 기존 토큰으로 게시한다 (ADR-07)", async () => {
+    // npm CLI는 CI에서 `NPM_ID_TOKEN`이 있으면 이 JWT로 `/-/npm/v1/oidc/token/exchange/package/<escapedName>`을 부른다.
+    // wrangler dev의 Worker는 실제 GitHub JWKS로 검증하므로 테스트 키로 서명한 JWT는 거부된다(성공 경로는 worker 테스트가 본다).
+    // 여기서는 실제 npm이 그 경로를 부르는지, 401의 `message`를 읽는지, 실패해도 게시를 막지 않는지를 확인한다.
+    const name = `${scope}/oidc-${unique()}`;
+    const { dir } = await makePackage(name, "1.0.0");
+    const segment = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const fakeJwt = [
+      segment({ alg: "RS256", typ: "JWT", kid: "not-a-github-key" }),
+      segment({
+        iss: "https://token.actions.githubusercontent.com",
+        aud: "npm:127.0.0.1",
+        repository_visibility: "private",
+      }),
+      Buffer.from("signature").toString("base64url"),
+    ].join(".");
+
+    const result = expectOk(
+      registry,
+      "npm publish (OIDC fallback)",
+      await registry.npm(["publish", "--loglevel", "verbose"], {
+        cwd: dir,
+        token: publishToken.token,
+        env: { GITHUB_ACTIONS: "true", NPM_ID_TOKEN: fakeJwt },
+      }),
+    );
+    expect(result.stdout).toContain(`+ ${name}@1.0.0`);
+    const log = `${result.stdout}\n${result.stderr}`;
+    // npm verbose 로그: `http fetch POST 401 <url>`, `oidc Failed token exchange request with body message: <message>`
+    expect(log).toContain(`POST 401 ${registry.url}-/npm/v1/oidc/token/exchange/package/${name.replace("/", "%2f")}`);
+    expect(log).toContain("body message: OIDC token exchange error - unauthorized");
+    expect(log).not.toContain(fakeJwt);
+  });
+
   it("scoped private package install", async () => {
     const name = `${scope}/lib-${unique()}`;
     const { dir, body } = await makePackage(name, "1.2.3");
