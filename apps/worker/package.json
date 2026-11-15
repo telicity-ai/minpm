@@ -1,6 +1,6 @@
 {
   "name": "@minpm/worker",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "npm-compatible registry HTTP API on Cloudflare Workers",
   "license": "MIT",
   "repository": {

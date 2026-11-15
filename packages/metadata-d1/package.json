@@ -1,6 +1,6 @@
 {
   "name": "@minpm/metadata-d1",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "D1 adapter for MetadataStore and D1 migrations",
   "license": "MIT",
   "repository": {

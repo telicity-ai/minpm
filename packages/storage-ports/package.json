@@ -1,6 +1,6 @@
 {
   "name": "@minpm/storage-ports",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "BlobStore / MetadataStore contracts (spec §2.3)",
   "license": "MIT",
   "repository": {

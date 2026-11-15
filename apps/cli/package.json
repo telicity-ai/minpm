@@ -1,6 +1,6 @@
 {
   "name": "@minpm/cli",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Deploy / token / backup / doctor CLI for a self-hosted minpm registry",
   "license": "MIT",
   "repository": {

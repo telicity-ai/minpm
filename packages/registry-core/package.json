@@ -1,6 +1,6 @@
 {
   "name": "@minpm/registry-core",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Publish / resolve / dist-tag / policy logic, storage-agnostic",
   "license": "MIT",
   "repository": {
