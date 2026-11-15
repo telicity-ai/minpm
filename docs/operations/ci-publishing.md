@@ -93,7 +93,7 @@ npm http fetch POST 401 https://npm.example.com/-/npm/v1/oidc/token/exchange/pac
 npm verbose oidc Failed token exchange request with body message: OIDC token exchange error - unauthorized
 ```
 
-응답은 이유를 구분하지 않는다. Worker 로그(`wrangler tail`, Workers Logs)의 `oidc exchange rejected`에서 단계를 확인한다.
+`POST 429`이면 요청 상한에 걸린 것이다(위 "조건"). 401은 이유를 구분하지 않는다. Worker 로그(`wrangler tail`, Workers Logs)의 `oidc exchange rejected`에서 단계를 확인한다.
 
 | `stage`  | 뜻                                          | 확인할 것                                                              |
 | -------- | ------------------------------------------- | ---------------------------------------------------------------------- |

@@ -212,6 +212,7 @@ minpm trust remove <id>
 - **dist-tag 변경.** npm 11.21.0 이상은 trusted publishing으로 dist-tag도 바꿀 수 있다. 그때 같은 교환 엔드포인트를 부르는지 확인한다.
   부른다면 교환 토큰이 `publish` 권한이라 그대로 동작한다.
 - **rate limit 키.** GitHub-hosted runner는 여러 조직이 IP 대역을 함께 쓴다. IP별 상한이 정상 CI 요청을 막는지 확인하고 필요하면 키를 바꾼다.
+  알려진 경우: 예시 설정(분당 10회)에서 한 job이 패키지를 10개 넘게 게시하면 11번째부터 429다. 지금은 운영 문서에서 상한을 올리라고 안내한다.
 
 ## 결과
 
