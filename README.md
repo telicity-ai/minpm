@@ -24,7 +24,7 @@ tests/
 examples/
   deployment/       @minpm/worker를 설치해 배포하는 별도 프로젝트의 최소 모양
 docs/
-  operations/       deploy / backup / restore / upgrade
+  operations/       deploy / backup / restore / upgrade / release
 ```
 
 의존 방향: `registry-core → storage-ports ← storage-r2, metadata-d1`. 구체 어댑터는 `apps/worker`에서만 조립한다.
