@@ -49,12 +49,15 @@
 `@minpm/worker`가 읽는 바인딩이다. 배포 프로젝트의 `wrangler.jsonc`는 이 이름을 그대로 쓴다.
 이름을 바꾸는 minpm 릴리스는 호환되지 않는 변경으로 다룬다.
 
-| 바인딩         | 종류        | 내용                                                                                                |
-| -------------- | ----------- | --------------------------------------------------------------------------------------------------- |
-| `BLOBS`        | R2 bucket   | tarball 원본 (§3.1). public 접근을 열지 않는다 (§6.1).                                              |
-| `DB`           | D1 database | 패키지·버전·태그·토큰 해시의 source of truth (ADR-02). migration은 `@minpm/metadata-d1/migrations`. |
-| `REGISTRY_URL` | var         | 레지스트리 공개 주소. 아래 [레지스트리 주소 정하기](#레지스트리-주소-정하기)를 본다.                |
-| `TOKEN_PEPPER` | secret      | 토큰 keyed hash용 pepper (§6.1). vars가 아니라 secret으로 넣고 `secrets.required`에 선언한다.       |
+| 바인딩               | 종류          | 내용                                                                                                                        |
+| -------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `BLOBS`              | R2 bucket     | tarball 원본 (§3.1). public 접근을 열지 않는다 (§6.1).                                                                      |
+| `DB`                 | D1 database   | 패키지·버전·태그·토큰 해시의 source of truth (ADR-02). migration은 `@minpm/metadata-d1/migrations`.                         |
+| `REGISTRY_URL`       | var           | 레지스트리 공개 주소. 아래 [레지스트리 주소 정하기](#레지스트리-주소-정하기)를 본다.                                        |
+| `TOKEN_PEPPER`       | secret        | 토큰 keyed hash용 pepper (§6.1). vars가 아니라 secret으로 넣고 `secrets.required`에 선언한다.                               |
+| `ACCESS_TEAM_DOMAIN` | var           | `minpm login` 승인 화면을 보호하는 Cloudflare Access 팀 도메인(`<team>.cloudflareaccess.com`). 비우면 `/-/web/*`는 403이다. |
+| `ACCESS_AUD`         | var           | 그 Access 애플리케이션의 AUD 태그(64자 hex).                                                                                |
+| `AUTH_RATE_LIMIT`    | Rate Limiting | 인증 없이 받는 `/-/auth/*`의 IP별 요청 상한. 없으면 그 엔드포인트는 503으로 닫힌다.                                         |
 
 - Worker `name`, `bucket_name`, `database_name`은 바꿔도 된다. 바인딩 이름만 지킨다.
 - `triggers.crons`를 둔다. 없으면 `scheduled` 핸들러가 불리지 않아 STAGING 재조정이 돌지 않는다.
@@ -250,6 +253,36 @@ MINPM_READ_TOKEN="$(minpm token create --label dev-read --permission read --scop
 - 사람이나 CI마다 `--subject`와 `--label`을 달리해 두면 유출 시 `revoke --subject`로 한꺼번에 회수할 수 있다.
 - 만료가 다가오면 새 토큰을 발급해 교체한다. 회수·만료·권한 부족 중 무엇인지는 응답으로 구분되지 않는다(401 또는 403).
 
+## 셀프 로그인 (`minpm login`)
+
+구성원이 운영자를 거치지 않고 자기 `read` 토큰을 받는 방법이다 ([ADR-06](../adr/ADR-06-token-issuance.md)).
+브라우저에서 Cloudflare Access로 로그인해 승인하면 CLI가 토큰을 받아 `~/.npmrc`에 쓴다. 토큰 원문은 브라우저·클립보드·터미널에 나오지 않는다.
+게시 권한은 주지 않는다. `publish` 토큰은 위 절차로 운영자가 발급한다.
+
+아래 Access 설정 절차는 Cloudflare 문서 기준이며 이 저장소에서 실제 계정으로 확인하지 않았다.
+
+1. Zero Trust 대시보드에서 self-hosted Access 애플리케이션을 만든다. 도메인은 `REGISTRY_URL`의 호스트, 경로는 그 아래 `-/web/`이다.
+   예: `REGISTRY_URL`이 `https://npm.example.com/`이면 `npm.example.com/-/web/*`, `https://example.com/npm/`이면 `example.com/npm/-/web/*`.
+2. 정책에 토큰을 받을 사람(이메일, IdP 그룹)을 넣는다. 이 정책이 "누가 패키지를 설치할 수 있는가"가 된다.
+3. 애플리케이션의 AUD 태그와 팀 도메인을 배포 프로젝트 `wrangler.jsonc`의 `ACCESS_AUD`, `ACCESS_TEAM_DOMAIN`에 적고 다시 배포한다.
+
+- **Access를 레지스트리 전체에 걸지 않는다.** 패키지 매니저는 SSO 로그인을 처리하지 못하므로 npm API 경로는 minpm 토큰으로만 인증한다.
+- Worker는 Access가 붙여 주는 `Cf-Access-Jwt-Assertion`의 서명·`iss`·`aud`·`exp`를 직접 검증한다. `workers_dev`·`preview_urls`를 켜면 Access를 거치지 않는 주소가 생기므로 이 기능에서는 **반드시 끈다.**
+- `ratelimits`의 `AUTH_RATE_LIMIT` 바인딩은 `examples/deployment/wrangler.jsonc`의 값을 그대로 둔다. 상한(`simple.limit`)은 바꿔도 된다.
+
+구성원은 이렇게 로그인한다.
+
+```sh
+minpm login --registry https://npm.example.com/ --scope @acme
+```
+
+- `~/.npmrc`(또는 `NPM_CONFIG_USERCONFIG`)에 `//npm.example.com/:_authToken=<토큰>`과 `@acme:registry=…`를 쓰고 파일 권한을 `0600`으로 둔다.
+- 받는 토큰은 `read`, 90일이다. 만료되면 다시 `minpm login`을 한다. `/-/whoami`의 `username`은 Access 이메일이다.
+- SSH 등 브라우저가 없는 기기에서는 `--no-browser`로 주소를 출력할 수 있지만, 승인 뒤 돌아오는 주소가 그 기기의 `127.0.0.1`이라 다른 기기의 브라우저로는 끝낼 수 없다. device flow(`minpm login --device`)는 아직 없다.
+- Access 정책에서 사람을 빼도 이미 받은 토큰은 남는다. `minpm token revoke --subject <email>`로 그 사람의 토큰을 한꺼번에 회수한다.
+- 프로젝트 `.npmrc`에 같은 레지스트리의 인증 줄(`//npm.example.com/:_authToken=${MINPM_TOKEN}`)이 있으면 그 줄이 사용자 `.npmrc`보다 우선한다.
+  `MINPM_TOKEN`이 비어 있으면 `minpm login`을 했어도 `E401`이 난다. `minpm login`을 쓰는 사람에게는 프로젝트 `.npmrc`에 `@acme:registry=…` 줄만 둔다.
+
 ## 클라이언트 설정 (`.npmrc`)
 
 프로젝트 또는 사용자 `.npmrc`에 scope별 레지스트리와 인증 줄을 둔다.
@@ -358,7 +391,8 @@ bun run --filter @minpm/worker dev                 # http://127.0.0.1:8787/
 - `npm dist-tag add|rm|ls`: dist-tag 라우트(`GET/PUT/DELETE /-/package/{name}/dist-tags[/{tag}]`)는 있으나 usecase가 구현되지 않아 501을 돌려준다(M2). 게시할 때 `latest`(또는 `npm publish --tag`)는 기록된다.
 - pnpm, Yarn, Bun: M2에서 검증한다. M1은 npm만 검증한다.
 - `minpm deploy`, `doctor`, `reconcile`, `backup`: 명령은 등록되어 있으나 미구현이다(M3). 배포는 이 문서의 wrangler 절차로 한다.
-- 인증은 Bearer 토큰만 쓴다. `npm login` 웹 플로우, Access JWT, `minpm login`은 없다.
+- 인증은 Bearer 토큰만 쓴다. `npm login` 웹 플로우는 없다. 셀프 발급은 `minpm login`(loopback)만 있고 `--device`와 CI OIDC 교환은 없다.
+- `minpm login`은 `~/.npmrc`만 쓴다. Yarn Modern(`~/.yarnrc.yml`)은 M2에서 Yarn을 검증할 때 더한다.
 - public proxy(npmjs 대리)와 unpublish는 없다.
 
 minpm 버전을 올리는 절차는 [업그레이드](upgrade.md)에 있다.
