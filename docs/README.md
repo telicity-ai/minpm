@@ -69,4 +69,4 @@
 - [백업](operations/backup.md)
 - [복원·이전](operations/restore.md)
 - [업그레이드](operations/upgrade.md)
-- [릴리스](operations/release.md) — `@minpm/*`를 npm에 올리는 절차
+- [릴리스](operations/release.md) — `@minpm/*` 버전과 게시 절차

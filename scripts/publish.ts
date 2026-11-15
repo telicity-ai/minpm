@@ -2,7 +2,8 @@
 //
 // `changeset publish`는 `npm publish`를 그대로 불러서 `workspace:`·`catalog:` 의존성을 풀지 못한다.
 // 그래서 `bun pm pack`으로 tarball을 만들고(이때 Bun이 실제 버전으로 바꾼다) 그 tarball을 `npm publish`로 올린다.
-// npm에 이미 있는 버전은 건너뛰므로 여러 번 실행해도 된다.
+// 올릴 레지스트리는 실행하는 곳의 npm 설정(`.npmrc`의 `@minpm:registry`와 인증 줄)이 정한다.
+// 그 레지스트리에 이미 있는 버전은 건너뛰므로 여러 번 실행해도 된다.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,8 +21,6 @@ const PACKAGES = [
 
 const root = resolve(import.meta.dirname, "..");
 const dryRun = process.argv.includes("--dry-run");
-// GitHub Actions에서는 trusted publishing(OIDC)으로 올리고 provenance를 붙인다.
-const provenance = process.env.GITHUB_ACTIONS === "true";
 
 function run(command: string, args: string[], cwd = root): string {
   return execFileSync(command, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
@@ -72,12 +71,10 @@ try {
     const tarball = join(destination, file);
     assertResolvedDependencies(tarball);
 
-    const args = ["publish", tarball, "--access", "public"];
-    if (provenance) args.push("--provenance");
+    const args = ["publish", tarball];
     if (dryRun) args.push("--dry-run");
     execFileSync("npm", args, { cwd: root, stdio: "inherit" });
-    // changesets/action이 이 줄로 게시된 패키지를 알아본다.
-    console.log(`New tag: ${name}@${version}`);
+    console.log(`published ${name}@${version}`);
   }
 } finally {
   rmSync(out, { recursive: true, force: true });

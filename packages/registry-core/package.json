@@ -30,8 +30,5 @@
     "@types/validate-npm-package-name": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
-  },
-  "publishConfig": {
-    "access": "public"
   }
 }

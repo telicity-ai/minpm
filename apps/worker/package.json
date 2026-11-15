@@ -39,8 +39,5 @@
     "typescript": "catalog:",
     "vitest": "catalog:",
     "wrangler": "catalog:"
-  },
-  "publishConfig": {
-    "access": "public"
   }
 }
