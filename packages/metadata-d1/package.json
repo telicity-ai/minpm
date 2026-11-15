@@ -1,9 +1,15 @@
 {
   "name": "@minpm/metadata-d1",
   "version": "0.0.0",
-  "private": true,
   "description": "D1 adapter for MetadataStore and D1 migrations",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/telicity-ai/minpm.git",
+    "directory": "packages/metadata-d1"
+  },
+  "homepage": "https://github.com/telicity-ai/minpm#readme",
+  "bugs": "https://github.com/telicity-ai/minpm/issues",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

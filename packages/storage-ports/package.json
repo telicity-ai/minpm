@@ -1,9 +1,15 @@
 {
   "name": "@minpm/storage-ports",
   "version": "0.0.0",
-  "private": true,
   "description": "BlobStore / MetadataStore contracts (spec §2.3)",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/telicity-ai/minpm.git",
+    "directory": "packages/storage-ports"
+  },
+  "homepage": "https://github.com/telicity-ai/minpm#readme",
+  "bugs": "https://github.com/telicity-ai/minpm/issues",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

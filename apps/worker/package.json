@@ -1,9 +1,15 @@
 {
   "name": "@minpm/worker",
   "version": "0.0.0",
-  "private": true,
   "description": "npm-compatible registry HTTP API on Cloudflare Workers",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/telicity-ai/minpm.git",
+    "directory": "apps/worker"
+  },
+  "homepage": "https://github.com/telicity-ai/minpm#readme",
+  "bugs": "https://github.com/telicity-ai/minpm/issues",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

@@ -1,9 +1,15 @@
 {
   "name": "@minpm/registry-core",
   "version": "0.0.0",
-  "private": true,
   "description": "Publish / resolve / dist-tag / policy logic, storage-agnostic",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/telicity-ai/minpm.git",
+    "directory": "packages/registry-core"
+  },
+  "homepage": "https://github.com/telicity-ai/minpm#readme",
+  "bugs": "https://github.com/telicity-ai/minpm/issues",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"

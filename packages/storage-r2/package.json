@@ -1,9 +1,15 @@
 {
   "name": "@minpm/storage-r2",
   "version": "0.0.0",
-  "private": true,
   "description": "R2 Workers binding adapter for BlobStore",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/telicity-ai/minpm.git",
+    "directory": "packages/storage-r2"
+  },
+  "homepage": "https://github.com/telicity-ai/minpm#readme",
+  "bugs": "https://github.com/telicity-ai/minpm/issues",
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
