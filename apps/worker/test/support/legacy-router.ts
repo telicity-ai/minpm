@@ -22,6 +22,7 @@ import {
  *   GET    /-/package/{name}/dist-tags           dist-tag 목록
  *   PUT    /-/package/{name}/dist-tags/{tag}     dist-tag 설정
  *   DELETE /-/package/{name}/dist-tags/{tag}     dist-tag 삭제
+ *   POST   /-/npm/v1/oidc/token/exchange/package/{name}   CI OIDC 교환 (ADR-07)
  *
  * {name}은 `@scope%2fname`(npm 클라이언트 기본)과 `@scope/name`을 모두 받는다.
  *
@@ -34,6 +35,7 @@ export type Route =
   | { name: "web.authorize" }
   | { name: "web.authorize.decide" }
   | { name: "auth.token" }
+  | { name: "oidc.exchange"; pkg: PackageName }
   | { name: "packument"; pkg: PackageName }
   | { name: "version"; pkg: PackageName; version: string }
   | { name: "tarball"; pkg: PackageName; filename: string }
@@ -49,6 +51,7 @@ export const ROUTE_PERMISSIONS: Record<Route["name"], Permission | null> = {
   "web.authorize": null,
   "web.authorize.decide": null,
   "auth.token": null,
+  "oidc.exchange": null,
   packument: "read",
   version: "read",
   tarball: "read",
@@ -98,6 +101,16 @@ function matchSpecial(method: string, segments: string[]): MatchResult {
   }
   if (rest.length === 1 && first === "auth" && rest[0] === "token") {
     return byMethod(method, { POST: () => route({ name: "auth.token" }) });
+  }
+  if (first === "npm" && rest.slice(0, 5).join("/") === "v1/oidc/token/exchange/package") {
+    const split = splitPackagePath(rest.slice(5));
+    if (split === null || split.rest.length > 0) {
+      return { kind: "not-found" };
+    }
+    const { rawName } = split;
+    return byMethod(method, {
+      POST: () => withPackage(rawName, "publish", (pkg) => ({ name: "oidc.exchange", pkg })),
+    });
   }
   if (first !== "package") {
     return { kind: "not-found" };

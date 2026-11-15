@@ -1,6 +1,7 @@
 import { accessConfigOf, createAccessVerifier } from "./access.ts";
 import { createAuthDeps, createRegistryDeps } from "./deps.ts";
 import { errorResponse } from "./http.ts";
+import { createGitHubOidcVerifier, npmAudience } from "./oidc.ts";
 import { resolveRegistryBase, stripBasePath } from "./registry-url.ts";
 import { routes } from "./routes/index.ts";
 import { type AuthFlowFactory, createApp, type RegistryApp } from "./routing/define.ts";
@@ -31,10 +32,13 @@ export function createHandler(app: RegistryApp) {
   };
 }
 
-/** auth 엔드포인트의 Access 검증과 요청 상한 (ADR-06 §6). */
+const verifyGitHubOidc = createGitHubOidcVerifier();
+
+/** auth 엔드포인트의 Access·OIDC 검증과 요청 상한 (ADR-06 §6, ADR-07 §3). */
 const authFlow: AuthFlowFactory = {
   deps: (bindings) => createAuthDeps(bindings.env),
   verifyAccess: (bindings, request) => createAccessVerifier(accessConfigOf(bindings.env))(request),
+  verifyOidc: (bindings, request) => verifyGitHubOidc(request, npmAudience(bindings.registryUrl)),
   rateLimit: async (bindings, request, route) => {
     // 바인딩을 빠뜨린 배포에서는 타입과 달리 undefined일 수 있다.
     const limiter = bindings.env.AUTH_RATE_LIMIT as RateLimit | undefined;

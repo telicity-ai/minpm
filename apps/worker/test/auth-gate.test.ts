@@ -115,7 +115,7 @@ describe("auth gate order (INV-4)", () => {
     const expected: Principal = {
       tokenId: publicId,
       label: "release-bot",
-      scopes: { permission: "publish", packageScopes: ["@acme"] },
+      scopes: { permission: "publish", grants: { scopes: ["@acme"], packages: [] } },
     };
     expect(app.contexts).toEqual([expected]);
   });
@@ -149,6 +149,9 @@ describe("auth gate order (INV-4)", () => {
           insertToken: async () => {},
           saveAuthCode: async () => {},
           takeAuthCode: async () => null,
+          findTrustedPublishers: async () => [],
+          useOidcJti: async () => false,
+          purgeExpiredOidcTokens: async () => 0,
         },
       });
       const { token } = await generateToken("test-pepper");

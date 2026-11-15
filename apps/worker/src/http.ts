@@ -14,3 +14,14 @@ export function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
 export function errorResponse(status: number, message: string, headers?: HeadersInit): Response {
   return jsonResponse({ error: message }, { status, headers });
 }
+
+/**
+ * CI OIDC 교환의 실패 응답 (ADR-07 §1). npm CLI는 교환 실패를 `--loglevel verbose`에서 본문의 `message`로만 보여 준다.
+ * 실패 이유(서명, `aud`, 만료, 정책, 재사용)는 응답으로 구분하지 않는다.
+ */
+export function oidcExchangeError(status: 401 | 429 | 503 | 500, headers?: HeadersInit): Response {
+  const reason = { 401: "unauthorized", 429: "too many requests", 503: "unavailable", 500: "internal error" }[status];
+  const merged = new Headers(headers);
+  merged.set("cache-control", "no-store");
+  return jsonResponse({ error: reason, message: `OIDC token exchange error - ${reason}` }, { status, headers: merged });
+}

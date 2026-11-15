@@ -1,6 +1,7 @@
 import type { RouteDef } from "../routing/define.ts";
 import { authToken } from "./auth-token.ts";
 import { deleteDistTag, getDistTags, putDistTag } from "./dist-tags.ts";
+import { oidcExchange } from "./oidc-exchange.ts";
 import { packument, versionManifest } from "./packument.ts";
 import { ping } from "./ping.ts";
 import { publishPackage } from "./publish.ts";
@@ -24,6 +25,10 @@ import { whoami } from "./whoami.ts";
  *   GET    /-/web/authorize                      승인 화면 (Cloudflare Access JWT 필요)
  *   POST   /-/web/authorize                      승인·거부 (Cloudflare Access JWT 필요)
  *   POST   /-/auth/token                         일회용 code → 토큰 교환 (rate limit)
+ *
+ * CI OIDC 교환 (npm trusted publishing, ADR-07). 토큰 없이 받고, 게이트가 OIDC JWT를 검증한다.
+ *
+ *   POST   /-/npm/v1/oidc/token/exchange/package/{name}   OIDC JWT → 그 패키지 전용 publish 토큰 (rate limit)
  *
  * {name}은 `@scope%2fname`(npm 클라이언트 기본)과 `@scope/name`을 모두 받는다. 두 형태는 라우팅 전에
  * `toRoutingPath()`가 한 세그먼트(`:name`)로 합치므로 여기서는 이름 형태를 신경 쓰지 않는다.
@@ -66,6 +71,15 @@ export const routes: readonly RouteDef[] = [
     package: null,
     auth: "flow",
     handle: (ctx) => authToken(ctx),
+  },
+  {
+    name: "oidc.exchange",
+    method: "POST",
+    path: `/-/npm/v1/oidc/token/exchange/package/${NAME}`,
+    permission: null,
+    package: "publish",
+    auth: "oidc",
+    handle: (ctx) => oidcExchange(ctx),
   },
   {
     name: "distTags.list",
