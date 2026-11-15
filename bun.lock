@@ -18,7 +18,7 @@
     },
     "apps/cli": {
       "name": "@minpm/cli",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "bin": {
         "minpm": "./dist/index.mjs",
       },
@@ -37,7 +37,7 @@
     },
     "apps/worker": {
       "name": "@minpm/worker",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@minpm/metadata-d1": "workspace:*",
         "@minpm/registry-core": "workspace:*",
@@ -56,7 +56,7 @@
     },
     "packages/metadata-d1": {
       "name": "@minpm/metadata-d1",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@minpm/storage-ports": "workspace:*",
       },
@@ -80,7 +80,7 @@
     },
     "packages/registry-core": {
       "name": "@minpm/registry-core",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@minpm/storage-ports": "workspace:*",
         "validate-npm-package-name": "catalog:",
@@ -94,7 +94,7 @@
     },
     "packages/storage-ports": {
       "name": "@minpm/storage-ports",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "devDependencies": {
         "typescript": "catalog:",
         "vitest": "catalog:",
@@ -102,7 +102,7 @@
     },
     "packages/storage-r2": {
       "name": "@minpm/storage-r2",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@minpm/storage-ports": "workspace:*",
       },
