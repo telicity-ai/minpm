@@ -8,4 +8,4 @@
 "@minpm/cli": minor
 ---
 
-First public release (M1): npm publish and install, operator token commands, and `minpm login` behind Cloudflare Access.
+First public release (M1): npm publish and install, operator token commands, `minpm login` behind Cloudflare Access, and CI OIDC token exchange (npm trusted publishing).
