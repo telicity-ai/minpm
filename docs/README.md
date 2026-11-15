@@ -2,14 +2,15 @@
 
 ## 결정 상태 (spec §1.4)
 
-| ID     | 결정                                                       | 상태               |
-| ------ | ---------------------------------------------------------- | ------------------ |
-| ADR-01 | User-owned Cloudflare Worker + R2 + D1                     | 채택               |
-| ADR-02 | R2를 tarball 원본, D1을 가변 상태의 source of truth로 사용 | 채택               |
-| ADR-03 | Private scoped package 우선, 공개 패키지 fallback은 P1     | 채택               |
-| ADR-04 | 기존 native cache 통합 및 Local Agent                      | 보류               |
-| ADR-05 | AWS S3·MinIO 등 대체 Object Storage                        | 어댑터 경계만 설계 |
-| ADR-06 | [토큰 모델과 발급 경로](adr/ADR-06-token-issuance.md)      | 채택               |
+| ID     | 결정                                                                              | 상태               |
+| ------ | --------------------------------------------------------------------------------- | ------------------ |
+| ADR-01 | User-owned Cloudflare Worker + R2 + D1                                            | 채택               |
+| ADR-02 | R2를 tarball 원본, D1을 가변 상태의 source of truth로 사용                        | 채택               |
+| ADR-03 | Private scoped package 우선, 공개 패키지 fallback은 P1                            | 채택               |
+| ADR-04 | 기존 native cache 통합 및 Local Agent                                             | 보류               |
+| ADR-05 | AWS S3·MinIO 등 대체 Object Storage                                               | 어댑터 경계만 설계 |
+| ADR-06 | [토큰 모델과 발급 경로](adr/ADR-06-token-issuance.md)                             | 채택               |
+| ADR-07 | [CI OIDC 교환 (npm trusted publishing)](adr/ADR-07-ci-oidc-trusted-publishing.md) | 제안               |
 
 ## 마일스톤 (spec §11.1)
 

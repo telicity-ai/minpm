@@ -24,13 +24,14 @@ SSO 리디렉션도, Cloudflare Access service token 헤더도 공통으로 처�
 npm API 경로(packument, tarball, publish, dist-tag, whoami)는 minpm 토큰(Bearer)으로만 인증한다.
 이 경로에는 Cloudflare Access를 걸지 않는다. 다른 자격증명(Access JWT, OIDC JWT)은 minpm 토큰을 **발급받는 데만** 쓴다.
 
-| 자격증명              | 발급                                | 쓰는 곳            | 검사                                                         |
-| --------------------- | ----------------------------------- | ------------------ | ------------------------------------------------------------ |
-| minpm 토큰            | CLI, SSO 셀프 발급, OIDC 교환       | npm API 경로       | Worker: id 조회 + pepper keyed hash 시간 일정 비교           |
-| Cloudflare Access JWT | Cloudflare Access (조직 IdP 로그인) | `/-/web/*`         | Worker: 서명(팀 JWKS), `iss`, `aud`, `exp`                   |
-| CI OIDC JWT           | GitHub Actions 등                   | `/-/oidc/exchange` | Worker: 서명(provider JWKS), `iss`, `aud`, `exp` + 신뢰 정책 |
+| 자격증명              | 발급                                | 쓰는 곳                                                                                         | 검사                                                         |
+| --------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| minpm 토큰            | CLI, SSO 셀프 발급, OIDC 교환       | npm API 경로                                                                                    | Worker: id 조회 + pepper keyed hash 시간 일정 비교           |
+| Cloudflare Access JWT | Cloudflare Access (조직 IdP 로그인) | `/-/web/*`                                                                                      | Worker: 서명(팀 JWKS), `iss`, `aud`, `exp`                   |
+| CI OIDC JWT           | GitHub Actions 등                   | `/-/npm/v1/oidc/token/exchange/package/{name}` ([ADR-07](ADR-07-ci-oidc-trusted-publishing.md)) | Worker: 서명(provider JWKS), `iss`, `aud`, `exp` + 신뢰 정책 |
 
-권한은 `read` < `publish` < `admin` 계층과 `packageScopes` 제한(`registry-core/src/domain/policy.ts`)을 쓴다.
+권한은 `read` < `publish` < `admin` 계층과 패키지 제한(scope·패키지 허용 목록, `registry-core/src/domain/policy.ts`)을 쓴다.
+패키지 단위 허용과 저장 형태(컬럼과 `token_grants`)는 [ADR-07](ADR-07-ci-oidc-trusted-publishing.md) §5에서 정한다.
 
 JWT 서명 검증은 [`jose`](https://github.com/panva/jose)를 쓴다. JWKS 조회·캐시, 알고리즘 고정, `exp`·`nbf` 시계 오차 처리를
 직접 구현하면 보안 코드가 늘어나고, jose는 의존성이 없고 Web Crypto만 쓰므로 Workers에서 그대로 돈다.
@@ -52,12 +53,12 @@ minpm_<id: base32 소문자 16자>_<secret: base62 43자 (약 256비트)>
 
 ### 3. 토큰 전달은 화면을 거치지 않는다
 
-| 대상          | 방식                                                         | 토큰 원문이 브라우저·클립보드에 나오나 |
-| ------------- | ------------------------------------------------------------ | -------------------------------------- |
-| 개발자 기기   | `minpm login`: loopback redirect + PKCE (RFC 8252)           | 아니오                                 |
-| SSH·원격 환경 | `minpm login --device`: device authorization flow (RFC 8628) | 아니오                                 |
-| CI            | OIDC JWT를 `/-/oidc/exchange`에서 짧은 토큰으로 교환         | 아니오                                 |
-| 운영자        | `minpm token create`                                         | 터미널에 1회                           |
+| 대상          | 방식                                                                                                   | 토큰 원문이 브라우저·클립보드에 나오나 |
+| ------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 개발자 기기   | `minpm login`: loopback redirect + PKCE (RFC 8252)                                                     | 아니오                                 |
+| SSH·원격 환경 | `minpm login --device`: device authorization flow (RFC 8628)                                           | 아니오                                 |
+| CI            | npm trusted publishing: OIDC JWT를 짧은 토큰으로 교환 ([ADR-07](ADR-07-ci-oidc-trusted-publishing.md)) | 아니오                                 |
+| 운영자        | `minpm token create`                                                                                   | 터미널에 1회                           |
 
 loopback 흐름:
 
@@ -81,15 +82,16 @@ loopback 흐름:
 
 ### 4. 만료는 필수다
 
-만료 없는 토큰은 만들지 않는다. 기본값과 최댓값은 `registry-core/src/domain/limits.ts`의 `TOKEN_TTL_DAYS`로 두고 CLI, 웹, OIDC 교환이 같은 규칙을 쓴다.
+만료 없는 토큰은 만들지 않는다. 기본값과 최댓값은 `registry-core/src/domain/limits.ts`의 `TOKEN_TTL_DAYS`로 두고 CLI와 웹이 같은 규칙을 쓴다.
+OIDC 교환 토큰은 분 단위라 `OIDC_TOKEN_TTL_MS`를 따로 둔다([ADR-07](ADR-07-ci-oidc-trusted-publishing.md) §5).
 아래 숫자는 초기값이며 구현하면서 조정할 수 있다.
 
-| 토큰                    | 기본 | 최대  |
-| ----------------------- | ---- | ----- |
-| `read`                  | 90일 | 180일 |
-| `publish`               | 30일 | 90일  |
-| `admin` (CLI로만 발급)  | 7일  | 30일  |
-| OIDC 교환으로 받은 토큰 | 15분 | 1시간 |
+| 토큰                    | 기본 | 최대                                                           |
+| ----------------------- | ---- | -------------------------------------------------------------- |
+| `read`                  | 90일 | 180일                                                          |
+| `publish`               | 30일 | 90일                                                           |
+| `admin` (CLI로만 발급)  | 7일  | 30일                                                           |
+| OIDC 교환으로 받은 토큰 | 15분 | 15분 (고정, [ADR-07](ADR-07-ci-oidc-trusted-publishing.md) §5) |
 
 - 토큰마다 발급 주체(`subject`: Access 이메일, OIDC `sub`, CLI 운영자 라벨)와 발급 경로(`issued_via`)를 기록한다.
   `issued_via`는 `cli`(운영자 CLI), `web`(브라우저 승인 화면을 거친 `minpm login`), `device`, `oidc`다.
@@ -110,14 +112,14 @@ Access 정책은 "누가 패키지를 설치하고 토큰을 받을 수 있는�
 
 아래 엔드포인트는 minpm 토큰 없이 받는다. 라우트 선언에서 `permission: null`과 함께 `auth`를 적는다.
 
-| 경로                        | `auth`   | 받는 자격증명                 | 구현 시기          |
-| --------------------------- | -------- | ----------------------------- | ------------------ |
-| `GET /-/web/authorize`      | `access` | Access JWT                    | #3 (`minpm login`) |
-| `POST /-/web/authorize`     | `access` | Access JWT                    | #3 (`minpm login`) |
-| `POST /-/auth/token`        | `flow`   | 일회용 code + `code_verifier` | #3 (`minpm login`) |
-| `POST /-/auth/device`       | `flow`   | 없음 (device 세션 시작)       | `--device`         |
-| `POST /-/auth/device/token` | `flow`   | device code (폴링)            | `--device`         |
-| `POST /-/oidc/exchange`     | `flow`   | CI OIDC JWT                   | OIDC 교환          |
+| 경로                                                | `auth`   | 받는 자격증명                 | 구현 시기                                                  |
+| --------------------------------------------------- | -------- | ----------------------------- | ---------------------------------------------------------- |
+| `GET /-/web/authorize`                              | `access` | Access JWT                    | #3 (`minpm login`)                                         |
+| `POST /-/web/authorize`                             | `access` | Access JWT                    | #3 (`minpm login`)                                         |
+| `POST /-/auth/token`                                | `flow`   | 일회용 code + `code_verifier` | #3 (`minpm login`)                                         |
+| `POST /-/auth/device`                               | `flow`   | 없음 (device 세션 시작)       | `--device`                                                 |
+| `POST /-/auth/device/token`                         | `flow`   | device code (폴링)            | `--device`                                                 |
+| `POST /-/npm/v1/oidc/token/exchange/package/{name}` | `flow`   | CI OIDC JWT                   | OIDC 교환 ([ADR-07](ADR-07-ci-oidc-trusted-publishing.md)) |
 
 INV-4("인증 전에는 R2/D1을 조회하지 않는다")에 아래 예외를 둔다.
 
@@ -143,7 +145,7 @@ INV-4("인증 전에는 R2/D1을 조회하지 않는다")에 아래 예외를 �
   | `ACCESS_AUD`         | var                  | Access 애플리케이션의 AUD 태그                             |
   | `AUTH_RATE_LIMIT`    | Rate Limiting 바인딩 | auth 엔드포인트의 IP별 요청 상한                           |
 
-- OIDC 신뢰 정책은 D1에 두고 CLI(`minpm trust ...`)로 관리한다.
+- OIDC 신뢰 정책은 D1에 두고 CLI(`minpm trust ...`)로 관리한다. 정책 모델은 [ADR-07](ADR-07-ci-oidc-trusted-publishing.md) §4다.
 
 ### 8. 로그
 
@@ -154,7 +156,6 @@ Authorization 헤더, 토큰, code, `code_verifier`, device code, Access JWT, OI
 
 - **셀프 발급 상한을 올리는 규칙.** Access 그룹에 따라 `publish`를 줄지, scope·패키지별 권한, 사용자·그룹(RBAC) 개념을 둘지. 별도 ADR로 정한다.
 - 웹에서 토큰을 복사하는 방식(fallback)을 둘지. 지금은 만들지 않는다. `minpm login`이 막히는 환경이 확인되면 `--device`와 함께 정한다.
-- OIDC provider 범위. OIDC 교환을 구현할 때 정한다. GitHub Actions부터 시작하고 다른 provider는 `iss`와 JWKS 설정만 더하는 구조를 기본안으로 둔다.
 
 ## 결과
 
@@ -163,7 +164,8 @@ Authorization 헤더, 토큰, code, `code_verifier`, device code, Access JWT, OI
 - 일반 사용자도 `minpm login`을 위해 CLI를 한 번 실행한다(`@minpm/cli`를 npm에 공개하면 `npx`로 충분하다). 운영자만 minpm을 알면 된다는 전제가 이만큼 약해진다.
 - 인증이 없는 라우트가 `/-/ping` 하나에서 여러 개로 늘어난다. 6절의 경계(`FlowContext`·`AccessContext`, rate limit)가 INV-4를 대신 지킨다.
 - D1 스키마: migration 0002가 `tokens`에 `public_id`, `subject`, `issued_via`를 더하고 `expires_at`을 NOT NULL로 바꿨다.
-  migration 0003이 `auth_codes`를 만든다. device 세션, OIDC 신뢰 정책 테이블은 각 기능과 함께 추가한다.
+  migration 0003이 `auth_codes`를 만든다. device 세션 테이블은 그 기능과 함께 추가한다. OIDC 신뢰 정책과 `jti` 테이블은 migration 0004([ADR-07](ADR-07-ci-oidc-trusted-publishing.md))가 만든다.
+  migration 0004는 `tokens.scopes_json`도 `permission`·`package_access` 컬럼과 `token_grants` 테이블로 바꾼다(ADR-07 §5).
 
 ## 구현 순서
 
@@ -171,5 +173,5 @@ Authorization 헤더, 토큰, code, `code_verifier`, device code, Access JWT, OI
 2. ~~Bearer 토큰 인증, `minpm token create/list/revoke`~~ (M1)
 3. Access JWT 검증, `/-/web/authorize`, `/-/auth/token`, `minpm login`(loopback + PKCE)
 4. `minpm login --device`
-5. OIDC 교환과 신뢰 정책
+5. OIDC 교환과 신뢰 정책 ([ADR-07](ADR-07-ci-oidc-trusted-publishing.md))
 6. 배포 문서의 Access 설정 절차, e2e 설치 매트릭스
