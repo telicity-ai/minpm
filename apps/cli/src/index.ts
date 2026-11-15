@@ -4,6 +4,7 @@ import pkg from "../package.json" with { type: "json" };
 import { registerBackup } from "./commands/backup.ts";
 import { registerDeploy } from "./commands/deploy.ts";
 import { registerDoctor } from "./commands/doctor.ts";
+import { registerLogin } from "./commands/login.ts";
 import { registerReconcile } from "./commands/reconcile.ts";
 import { registerToken } from "./commands/token.ts";
 
@@ -12,6 +13,7 @@ const program = new Command("minpm")
   .version(pkg.version);
 
 registerDeploy(program);
+registerLogin(program);
 registerToken(program);
 registerBackup(program);
 registerDoctor(program);
