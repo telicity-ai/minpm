@@ -4,6 +4,7 @@ import { type AuthDeps, generateToken, type Principal, type RegistryDeps } from 
 import { createHandler } from "../../src/app.ts";
 import { routes as realRoutes } from "../../src/routes/index.ts";
 import { createApp, type RouteDef } from "../../src/routing/define.ts";
+import { unusedAuthFlow } from "./auth-flow-fixture.ts";
 
 const PEPPER = "test-pepper";
 const DEFAULT_NOW = new Date("2026-01-01T00:00:00.000Z");
@@ -55,6 +56,7 @@ export function createAuthApp(options: AuthAppOptions = {}) {
           registryUrl: bindings.registryUrl,
         };
       },
+      unusedAuthFlow,
     ),
   );
   const testEnv: Env = { ...env, REGISTRY_URL: "" };

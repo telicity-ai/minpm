@@ -9,7 +9,7 @@ import {
   RegistryError,
 } from "@minpm/registry-core";
 import { type Context, Hono } from "hono";
-import type { RequestContext } from "../context.ts";
+import type { AccessContext, AccessIdentity, FlowContext, RequestContext } from "../context.ts";
 import { errorResponse } from "../http.ts";
 
 /** `app.fetch()`가 요청마다 받는 값. Hono에서는 `c.env`로 읽는다. */
@@ -41,12 +41,25 @@ export type ContextFactory = (
   principal: Principal | null,
 ) => RequestContext;
 
+/**
+ * `auth`를 선언한 라우트(ADR-06 §6)가 쓰는 것. 패키지 데이터 어댑터는 담지 않는다.
+ * 구체 구현(Access JWKS, Rate Limiting 바인딩)은 `app.ts`가 조립해 넘긴다.
+ */
+export interface AuthFlowFactory {
+  /** auth 상태 포트(토큰 발급, 일회용 code). */
+  deps(bindings: RequestBindings): AuthDeps;
+  /** Access JWT 검증. 통과하지 못하거나 설정이 없으면 null이다. */
+  verifyAccess(bindings: RequestBindings, request: Request): Promise<AccessIdentity | null>;
+  /** `auth: "flow"` 라우트의 요청 상한. `unavailable`은 상한을 확인할 수 없다는 뜻이다(바인딩 없음). */
+  rateLimit(bindings: RequestBindings, request: Request, route: string): Promise<"ok" | "limited" | "unavailable">;
+}
+
 type Reply = Response | Promise<Response>;
 
 interface RouteBase {
   /** 테스트와 로그용 식별자 */
   name: string;
-  method: "GET" | "PUT" | "DELETE";
+  method: "GET" | "PUT" | "DELETE" | "POST";
   /** Hono 경로 패턴. 패키지 이름은 `:name` 한 세그먼트다 (`toRoutingPath()`가 정규화한다). */
   path: string;
   /** true면 HEAD도 받는다. 아니면 HEAD는 405다. */
@@ -58,13 +71,28 @@ interface RouteBase {
   permission: Permission | null;
 }
 
+/**
+ * 인증 없이 받는 auth 엔드포인트 (ADR-06 §6). `permission: null`과 함께 선언하고, 핸들러는 `RequestContext` 대신
+ * auth 상태 포트만 담은 context를 받는다. 게이트는 이 라우트에서 패키지 데이터 어댑터(`makeContext`)를 만들지 않는다.
+ *
+ * - `flow`: 토큰 없이 받는다. 요청 상한(rate limit)을 먼저 확인한다. 예: `POST /-/auth/token`
+ * - `access`: Cloudflare Access JWT 검증을 통과해야 한다(실패하면 403). 예: `/-/web/authorize`
+ */
+interface AuthRouteBase extends Omit<RouteBase, "permission"> {
+  permission: null;
+  package: null;
+}
+
 /** `:name`을 패키지 이름으로 검증해 핸들러에 넘긴다. 게시는 신규 이름 규칙, 조회는 기존 규칙. */
 export type RouteDef =
-  | (RouteBase & { package: null; handle: (ctx: RequestContext) => Reply })
+  | (RouteBase & { auth?: undefined; package: null; handle: (ctx: RequestContext) => Reply })
   | (RouteBase & {
+      auth?: undefined;
       package: "read" | "publish";
       handle: (ctx: RequestContext, pkg: PackageName, param: (key: string) => string) => Reply;
-    });
+    })
+  | (AuthRouteBase & { auth: "flow"; handle: (ctx: FlowContext) => Reply })
+  | (AuthRouteBase & { auth: "access"; handle: (ctx: AccessContext) => Reply });
 
 /**
  * 라우트 선언으로 Hono 앱을 만든다. 컨트롤러 계층이다.
@@ -73,7 +101,12 @@ export type RouteDef =
  * 처리 순서는 메서드 → 이름 검증(400) → 인증(401, AuthStore만 읽음) → 권한·scope(403)
  * → RequestContext 생성(패키지 데이터 어댑터) → 핸들러다 (INV-4).
  */
-export function createApp(defs: readonly RouteDef[], makeAuth: AuthFactory, makeContext: ContextFactory): RegistryApp {
+export function createApp(
+  defs: readonly RouteDef[],
+  makeAuth: AuthFactory,
+  makeContext: ContextFactory,
+  flow: AuthFlowFactory,
+): RegistryApp {
   const app = new Hono<AppEnv>({ getPath: (_request, options) => options?.env?.routingPath ?? "/" });
 
   const allowByPath = new Map<string, string[]>();
@@ -85,7 +118,9 @@ export function createApp(defs: readonly RouteDef[], makeAuth: AuthFactory, make
 
   for (const def of defs) {
     const allow = allowByPath.get(def.path) ?? [];
-    app.on(def.method, def.path, (c) => serve(def, allow, c, makeAuth, makeContext));
+    app.on(def.method, def.path, (c) =>
+      def.auth === undefined ? serve(def, allow, c, makeAuth, makeContext) : serveAuthFlow(def, allow, c, flow),
+    );
   }
   // 위 라우트에서 처리되지 않은 메서드
   for (const [path, allow] of allowByPath) {
@@ -102,7 +137,7 @@ export function createApp(defs: readonly RouteDef[], makeAuth: AuthFactory, make
 }
 
 async function serve(
-  def: RouteDef,
+  def: Extract<RouteDef, { auth?: undefined }>,
   allow: readonly string[],
   c: Context<AppEnv>,
   makeAuth: AuthFactory,
@@ -146,6 +181,49 @@ async function serve(
       return errorResponse(error.status, error.message);
     }
     // 요청 헤더(Authorization 등)는 로그에 남기지 않는다 (§6.1).
+    console.error("unhandled error", { route: def.name, error });
+    return errorResponse(500, "internal error");
+  }
+}
+
+/**
+ * auth 엔드포인트 (ADR-06 §6). 처리 순서는 메서드 → (`flow`) 요청 상한 429/503 · (`access`) Access JWT 403
+ * → auth 상태 포트만 담은 context → 핸들러다. 패키지 데이터 어댑터(`makeContext`)는 부르지 않는다.
+ */
+async function serveAuthFlow(
+  def: Extract<RouteDef, { auth: "flow" | "access" }>,
+  allow: readonly string[],
+  c: Context<AppEnv>,
+  flow: AuthFlowFactory,
+): Promise<Response> {
+  const request = c.req.raw;
+  if (request.method === "HEAD" && def.head !== true) {
+    return methodNotAllowed(allow);
+  }
+  try {
+    const base = { request, registryUrl: c.env.registryUrl };
+    if (def.auth === "flow") {
+      const limit = await flow.rateLimit(c.env, request, def.name);
+      if (limit === "unavailable") {
+        // 상한을 확인할 수 없으면 열지 않는다 (fail-closed).
+        return errorResponse(503, "rate limit is not configured");
+      }
+      if (limit === "limited") {
+        return errorResponse(429, "too many requests", { "retry-after": "60" });
+      }
+      return await def.handle({ ...base, auth: flow.deps(c.env) });
+    }
+    // Access JWT를 검증하기 전에는 auth 상태도 조회하지 않는다.
+    const identity = await flow.verifyAccess(c.env, request);
+    if (identity === null) {
+      return errorResponse(403, "forbidden");
+    }
+    return await def.handle({ ...base, auth: flow.deps(c.env), identity });
+  } catch (error) {
+    if (error instanceof RegistryError) {
+      return errorResponse(error.status, error.message);
+    }
+    // 요청 본문(code, code_verifier)과 헤더(Access JWT)는 로그에 남기지 않는다 (ADR-06 §8).
     console.error("unhandled error", { route: def.name, error });
     return errorResponse(500, "internal error");
   }

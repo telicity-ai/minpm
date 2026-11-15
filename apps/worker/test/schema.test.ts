@@ -27,7 +27,14 @@ describe("D1 schema (§3.2)", () => {
          AND name <> 'd1_migrations'
        ORDER BY name`,
     ).all<{ name: string }>();
-    expect(results.map((r) => r.name)).toEqual(["dist_tags", "packages", "settings", "tokens", "versions"]);
+    expect(results.map((r) => r.name)).toEqual([
+      "auth_codes",
+      "dist_tags",
+      "packages",
+      "settings",
+      "tokens",
+      "versions",
+    ]);
   });
 
   it("settings.schema_version이 코드의 SCHEMA_VERSION과 일치한다", async () => {

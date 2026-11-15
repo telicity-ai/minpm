@@ -4,7 +4,7 @@ import { createHandler } from "../../src/app.ts";
 import type { RequestContext } from "../../src/context.ts";
 import { jsonResponse } from "../../src/http.ts";
 import { routes } from "../../src/routes/index.ts";
-import { createApp, type RouteDef } from "../../src/routing/define.ts";
+import { type AuthFlowFactory, createApp, type RouteDef } from "../../src/routing/define.ts";
 
 /**
  * 실제 라우트 선언(`routes/index.ts`)에서 핸들러만 "어떤 라우트가 어떤 입력으로 선택됐는지" 돌려주는 프로브로 바꾼 앱.
@@ -14,6 +14,8 @@ const probeRoutes: readonly RouteDef[] = routes.map((def) => {
   const keys = [...def.path.matchAll(/:(\w+)/g)].map((match) => match[1] as string).filter((key) => key !== "name");
   return {
     ...def,
+    // auth 엔드포인트도 게이트(Access 검증, rate limit)를 열고 라우팅만 본다.
+    auth: undefined,
     permission: null,
     handle: (_ctx: RequestContext, pkg?: PackageName, param?: (key: string) => string) =>
       jsonResponse({
@@ -29,6 +31,7 @@ const handleRequest = createHandler(
     probeRoutes,
     () => ({}) as AuthDeps,
     () => ({}) as RequestContext,
+    {} as AuthFlowFactory,
   ),
 );
 

@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { D1AuthStore } from "@minpm/metadata-d1";
 import { insertTokenSql, listTokensSql, revokeTokenSql, revokeTokensBySubjectSql } from "@minpm/metadata-d1/token-sql";
-import { authStoreContract, sampleTokenRecord } from "@minpm/protocol-tests/contract";
+import { authStoreContract, sampleAuthCode, sampleTokenRecord } from "@minpm/protocol-tests/contract";
 import { describe, expect, it } from "vitest";
 
 authStoreContract("d1", () => ({
@@ -150,6 +150,28 @@ describe("D1AuthStore (D1 고유)", () => {
       ]);
       expect(row).not.toHaveProperty("token_hash");
     }
+  });
+
+  it("saveAuthCode는 그 시점에 만료된 code를 지우고 나머지는 남긴다", async () => {
+    const expired = sampleAuthCode({ expiresAt: new Date("2026-01-01T00:00:30.000Z") });
+    const live = sampleAuthCode({ expiresAt: new Date("2026-01-01T00:02:00.000Z") });
+    await store().saveAuthCode(expired);
+    await store().saveAuthCode(live);
+    const next = sampleAuthCode({ createdAt: new Date("2026-01-01T00:01:00.000Z") });
+    await store().saveAuthCode(next);
+    expect(await store().takeAuthCode(expired.codeHash)).toBeNull();
+    expect(await store().takeAuthCode(live.codeHash)).toEqual(live);
+    expect(await store().takeAuthCode(next.codeHash)).toEqual(next);
+  });
+
+  it("auth_codes에는 code 원문이 아니라 해시만 있다 (permission CHECK 포함)", async () => {
+    const insert = (permission: string) =>
+      env.DB.prepare(
+        "INSERT INTO auth_codes (code_hash, code_challenge, redirect_uri, subject, permission, expires_at, created_at) VALUES (?1, 'c', 'r', 's', ?2, 1, 0)",
+      )
+        .bind(crypto.randomUUID(), permission)
+        .run();
+    await expect(insert("root")).rejects.toThrow();
   });
 
   describe("깨진 행은 null이 아니라 오류 (fail-closed)", () => {

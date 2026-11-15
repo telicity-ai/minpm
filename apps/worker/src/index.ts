@@ -6,7 +6,8 @@ import { reconcileStaging } from "./reconcile.ts";
  *
  *   export { default } from "@minpm/worker";
  *
- * 바인딩 이름(`BLOBS`, `DB`, `REGISTRY_URL`, `TOKEN_PEPPER`)은 배포 프로젝트와의 계약이다.
+ * 바인딩 이름(`BLOBS`, `DB`, `REGISTRY_URL`, `TOKEN_PEPPER`, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `AUTH_RATE_LIMIT`)은
+ * 배포 프로젝트와의 계약이다.
  * 바꾸면 `examples/deployment/wrangler.jsonc`와 `docs/operations/deploy.md`의 Env 계약도 함께 고친다.
  */
 export default {

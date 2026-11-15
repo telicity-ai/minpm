@@ -1,8 +1,9 @@
+import { accessConfigOf, createAccessVerifier } from "./access.ts";
 import { createAuthDeps, createRegistryDeps } from "./deps.ts";
 import { errorResponse } from "./http.ts";
 import { resolveRegistryBase, stripBasePath } from "./registry-url.ts";
 import { routes } from "./routes/index.ts";
-import { createApp, type RegistryApp } from "./routing/define.ts";
+import { type AuthFlowFactory, createApp, type RegistryApp } from "./routing/define.ts";
 import { toRoutingPath } from "./routing/path.ts";
 
 /**
@@ -30,6 +31,22 @@ export function createHandler(app: RegistryApp) {
   };
 }
 
+/** auth 엔드포인트의 Access 검증과 요청 상한 (ADR-06 §6). */
+const authFlow: AuthFlowFactory = {
+  deps: (bindings) => createAuthDeps(bindings.env),
+  verifyAccess: (bindings, request) => createAccessVerifier(accessConfigOf(bindings.env))(request),
+  rateLimit: async (bindings, request, route) => {
+    // 바인딩을 빠뜨린 배포에서는 타입과 달리 undefined일 수 있다.
+    const limiter = bindings.env.AUTH_RATE_LIMIT as RateLimit | undefined;
+    if (typeof limiter?.limit !== "function") {
+      return "unavailable";
+    }
+    const client = request.headers.get("cf-connecting-ip") ?? "unknown";
+    const { success } = await limiter.limit({ key: `${route}:${client}` });
+    return success ? "ok" : "limited";
+  },
+};
+
 export const handleRequest = createHandler(
   createApp(
     routes,
@@ -41,5 +58,6 @@ export const handleRequest = createHandler(
       principal,
       registryUrl: bindings.registryUrl,
     }),
+    authFlow,
   ),
 );

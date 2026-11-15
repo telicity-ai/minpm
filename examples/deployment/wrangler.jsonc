@@ -21,9 +21,23 @@
   "vars": {
     // 레지스트리 공개 주소. lockfile에 tarball URL로 기록되므로 첫 설치 전에 정하고 바꾸지 않는다.
     // wrangler deploy는 대시보드에서 바꾼 vars를 이 파일 값으로 덮어쓴다. 여기서만 바꾼다.
-    "REGISTRY_URL": "https://npm.example.com/"
+    "REGISTRY_URL": "https://npm.example.com/",
+    // `minpm login`을 쓰려면 Cloudflare Access 애플리케이션을 REGISTRY_URL 아래 /-/web/* 경로에만 만들고
+    // 팀 도메인과 애플리케이션 AUD 태그를 적는다. 비워 두면 minpm login은 403으로 막힌다.
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": ""
   },
-  // 바인딩 이름(BLOBS, DB, REGISTRY_URL, TOKEN_PEPPER)은 @minpm/worker와의 계약이라 바꾸지 않는다.
+  // 인증 없이 받는 auth 엔드포인트(/-/auth/*)의 IP별 요청 상한. 빼면 그 엔드포인트는 503으로 닫힌다.
+  // namespace_id는 계정 안에서 이 상한을 구분하는 임의의 정수 문자열이다.
+  "ratelimits": [
+    {
+      "name": "AUTH_RATE_LIMIT",
+      "namespace_id": "1001",
+      "simple": { "limit": 10, "period": 60 }
+    }
+  ],
+  // 바인딩 이름(BLOBS, DB, REGISTRY_URL, TOKEN_PEPPER, ACCESS_TEAM_DOMAIN, ACCESS_AUD, AUTH_RATE_LIMIT)은
+  // @minpm/worker와의 계약이라 바꾸지 않는다.
   // bucket_name, database_name, Worker name은 바꿔도 된다.
   // tarball 원본 저장소. public 접근(r2.dev, custom domain)은 열지 않는다.
   "r2_buckets": [
