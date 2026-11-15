@@ -48,7 +48,7 @@ export function principal(permission: Permission, packageScopes?: string[]): Pri
   return {
     tokenId: `test-${permission}`,
     label: `test-${permission}`,
-    scopes: { permission, ...(packageScopes ? { packageScopes } : {}) },
+    scopes: { permission, ...(packageScopes ? { grants: { scopes: packageScopes, packages: [] } } : {}) },
   };
 }
 

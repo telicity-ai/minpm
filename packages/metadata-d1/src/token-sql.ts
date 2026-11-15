@@ -1,85 +1,75 @@
 import type { TokenIssuedVia, TokenPermission, TokenRecord } from "@minpm/storage-ports";
+import { epochMs, nullableText, oneOf, stringList, text } from "./sql-literal.ts";
 
 /**
  * 운영자 CLI(`minpm token ...`)가 `wrangler d1 execute`로 실행할 SQL을 만든다 (docs/plan/m1.md).
  *
  * 이 파일은 `@minpm/metadata-d1/token-sql`로만 import한다. D1 타입이나 Workers API를 쓰지 않는 순수 문자열 함수여서
- * CLI(Node)가 가져갈 수 있다. `tokens` 컬럼 정의는 migrations/0002를 따른다.
+ * CLI(Node)가 가져갈 수 있다. `tokens`·`token_grants` 컬럼 정의는 migrations/0004를 따른다.
  * D1AuthStore가 이 SQL로 기록한 행을 같은 TokenRecord로 읽어야 한다 (authStoreContract).
- * 토큰 원문은 이 함수에 들어오지 않는다. 해시만 쓴다.
- *
- * 주입 방어: 문자열 값은 SQL 리터럴로 넣고 작은따옴표를 두 배로 이스케이프한다(SQLite 리터럴에서 특수한 문자는 `'`뿐이다).
- * 제어 문자(U+0000–U+001F, U+007F)는 거부한다. NUL은 리터럴을 자르고, D1 `exec()`는 줄바꿈으로 문장을 나누기 때문이다.
- * 그래서 결과 SQL은 항상 한 줄이다. 숫자는 정수임을 확인한 뒤에만 보간한다.
- * 오류 메시지에는 어느 필드가 왜 틀렸는지만 적고 값은 넣지 않는다(해시 자리에 토큰 원문이 들어와도 새지 않게).
+ * 토큰 원문은 이 함수에 들어오지 않는다. 해시만 쓴다. 값을 넣는 규칙은 `sql-literal.ts`를 본다.
  */
 
 const ISSUED_VIA: readonly TokenIssuedVia[] = ["cli", "web", "device", "oidc"];
 const PERMISSIONS: readonly TokenPermission[] = ["read", "publish", "admin"];
 const TOKEN_HASH = /^[0-9a-f]{64}$/;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: 제어 문자를 거부하는 것이 목적이다.
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
-function text(field: string, value: unknown): string {
-  if (typeof value !== "string") throw new Error(`${field} must be a string`);
-  if (CONTROL_CHARS.test(value)) throw new Error(`${field} must not contain control characters`);
-  return `'${value.replaceAll("'", "''")}'`;
-}
-
-function nullableText(field: string, value: unknown): string {
-  return value === null ? "NULL" : text(field, value);
-}
-
-function oneOf<T extends string>(field: string, value: unknown, allowed: readonly T[]): T {
-  if (typeof value !== "string" || !allowed.includes(value as T)) {
-    throw new Error(`${field} must be one of: ${allowed.join(", ")}`);
-  }
-  return value as T;
-}
-
-function epochMs(field: string, value: unknown): string {
-  if (!(value instanceof Date)) throw new Error(`${field} must be a Date`);
-  const ms = value.getTime();
-  if (!Number.isSafeInteger(ms)) throw new Error(`${field} must be a valid Date`);
-  return String(ms);
-}
-
-function scopesJson(permission: unknown, packageScopes: unknown): string {
-  const scopes: { permission: TokenPermission; packageScopes?: string[] } = {
-    permission: oneOf("permission", permission, PERMISSIONS),
-  };
-  if (packageScopes !== null) {
-    if (!Array.isArray(packageScopes) || packageScopes.some((s) => typeof s !== "string")) {
-      throw new Error("packageScopes must be null or an array of strings");
-    }
-    scopes.packageScopes = packageScopes;
-  }
-  return JSON.stringify(scopes);
-}
-
-/** 토큰 한 행을 넣는 INSERT 한 문장. `packageScopes`가 null이면 scopes_json에서 키를 생략한다(제한 없음). `[]`는 어떤 scope도 허용하지 않는다. */
+/**
+ * 토큰 한 행과 grant를 넣는 SQL. 문장마다 한 줄이다.
+ *
+ * `grants`가 null이면 `package_access = 'all'`(제한 없음) 한 문장이다. 값이 있으면 `'listed'`로 토큰을 먼저 넣고
+ * 다음 문장에서 grant를 넣는다. 두 번째 문장이 실패해도 토큰은 더 적게 허용할 뿐 넓어지지 않는다(fail-closed).
+ * 두 목록이 모두 비면 아무 패키지도 허용하지 않는 토큰이다.
+ */
 export function insertTokenSql(record: TokenRecord): string {
   const hash = record.tokenHash;
   if (typeof hash !== "string" || !TOKEN_HASH.test(hash)) {
     throw new Error("tokenHash must be 64 lowercase hex characters");
   }
+  const grants = record.grants;
+  if (grants !== null && typeof grants !== "object") {
+    throw new Error("grants must be null or { scopes, packages }");
+  }
+  const entries =
+    grants === null
+      ? []
+      : [
+          ...new Set(stringList("grants.scopes", grants.scopes).map((v) => `('scope', ${text("grants.scopes", v)})`)),
+          ...new Set(
+            stringList("grants.packages", grants.packages).map((v) => `('package', ${text("grants.packages", v)})`),
+          ),
+        ];
+  const publicId = text("publicId", record.publicId);
   const values = [
-    text("publicId", record.publicId),
+    publicId,
     `'${hash}'`,
     nullableText("label", record.label),
     nullableText("subject", record.subject),
     text("issuedVia", oneOf("issuedVia", record.issuedVia, ISSUED_VIA)),
-    text("scopesJson", scopesJson(record.permission, record.packageScopes)),
+    text("permission", oneOf("permission", record.permission, PERMISSIONS)),
+    grants === null ? "'all'" : "'listed'",
     epochMs("expiresAt", record.expiresAt),
     record.revokedAt === null ? "NULL" : epochMs("revokedAt", record.revokedAt),
     epochMs("createdAt", record.createdAt),
   ];
-  return `INSERT INTO tokens (public_id, token_hash, label, subject, issued_via, scopes_json, expires_at, revoked_at, created_at) VALUES (${values.join(", ")})`;
+  const statements = [
+    `INSERT INTO tokens (public_id, token_hash, label, subject, issued_via, permission, package_access, expires_at, revoked_at, created_at) VALUES (${values.join(", ")});`,
+  ];
+  if (entries.length > 0) {
+    statements.push(
+      `INSERT OR IGNORE INTO token_grants (token_id, kind, value) SELECT t.id, g.column1, g.column2 FROM tokens AS t, (VALUES ${entries.join(", ")}) AS g WHERE t.public_id = ${publicId};`,
+    );
+  }
+  return statements.join("\n");
 }
 
-/** 토큰 목록 조회. 해시 컬럼은 고르지 않는다. 결과 열: public_id, label, subject, issued_via, scopes_json, expires_at, revoked_at, created_at */
+/**
+ * 토큰 목록 조회. 해시 컬럼은 고르지 않는다.
+ * 결과 열: public_id, label, subject, issued_via, permission, package_access, grants_json, expires_at, revoked_at, created_at.
+ * `grants_json`은 `[["scope","@acme"],["package","@acme/ui"]]` 형태다(표시용).
+ */
 export function listTokensSql(): string {
-  return "SELECT public_id, label, subject, issued_via, scopes_json, expires_at, revoked_at, created_at FROM tokens ORDER BY created_at DESC, id DESC";
+  return "SELECT t.public_id, t.label, t.subject, t.issued_via, t.permission, t.package_access, (SELECT json_group_array(json_array(g.kind, g.value)) FROM token_grants AS g WHERE g.token_id = t.id) AS grants_json, t.expires_at, t.revoked_at, t.created_at FROM tokens AS t ORDER BY t.created_at DESC, t.id DESC";
 }
 
 /**

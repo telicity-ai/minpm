@@ -1,6 +1,6 @@
 # ADR-07: CI OIDC 교환 (npm trusted publishing)
 
-- 상태: 제안 (구현: [#20](https://github.com/telicity-ai/minpm/issues/20))
+- 상태: 채택 (구현: [#20](https://github.com/telicity-ai/minpm/issues/20), 운영 문서: [CI에서 게시하기](../operations/ci-publishing.md))
 - 관련: [ADR-06](ADR-06-token-issuance.md) §1(자격증명), §4(만료), §6(인증 없는 auth 엔드포인트), §8(로그), INV-4
 
 ## 배경
@@ -30,6 +30,9 @@ npmjs.com 쪽 규칙([trusted publishers](https://docs.npmjs.com/trusted-publish
 - private 의존성 설치(`npm install`)에는 trusted publishing을 쓰지 않는다. 설치에는 read-only 토큰을 쓰라고 안내한다.
 
 pnpm, Yarn, Bun이 같은 교환을 하는지는 확인하지 못했다. npm 문서는 npm CLI만 다루고, 로컬 Bun 1.4.3 바이너리에는 교환 경로가 없다.
+
+실제 npm CLI(11.19.0)가 minpm의 교환 경로를 `@scope%2fname` 형태로 부르고 401 응답의 `message`를 읽는 것은
+e2e(`tests/e2e`, `wrangler dev`)로 확인했다. 성공 경로는 GitHub 서명 키가 필요해서 worker 테스트(로컬 JWKS)로 본다.
 
 ## 결정
 
@@ -150,7 +153,9 @@ CREATE INDEX token_grants_value ON token_grants (kind, value);
 
 - **"제한 없음"은 명시적인 값이다.** "grant 행이 없으면 제한 없음"으로 두면 grant INSERT가 빠지거나 실패했을 때 다시 fail-open이 된다.
   그래서 `package_access = 'listed'`에 행이 없으면 아무것도 허용하지 않는다(지금 `packageScopes: []`의 의미와 같다).
-- **토큰과 grant는 한 번에 쓴다.** Worker는 D1 `batch`(트랜잭션)로, CLI는 같은 SQL 파일 안에서 쓴다.
+- **토큰과 grant는 넓어지지 않는 순서로 쓴다.** Worker는 D1 `batch`(트랜잭션)로 한 번에 쓴다.
+  CLI(`wrangler d1 execute --command`)는 트랜잭션을 기대하지 않는다. `'listed'` 토큰을 먼저 넣고 다음 문장에서 grant를 넣으므로,
+  두 번째 문장이 실패해도 토큰은 더 적게 허용할 뿐이다. 제한 없는 토큰(`'all'`)은 한 문장이다.
 - **인증 조회는 D1 왕복 한 번이다.** `public_id`로 토큰을 찾을 때 grant를 JOIN이나 서브쿼리로 함께 읽는다.
 - **기존 행은 변환해 옮긴다.** `permission`은 그대로, `packageScopes`가 없으면 `all`, 있으면 `listed`와 `scope` grant로 옮긴다.
   지금 코드도 쓰지 못하는 깨진 `scopes_json` 행은 `read`·`listed`·grant 없음·회수된 상태로 옮긴다. 아무것도 허용하지 않고, 기록만 남는다.
@@ -168,8 +173,11 @@ CREATE INDEX token_grants_value ON token_grants (kind, value);
 
 ### 7. INV-4와 라우팅
 
-- 이 라우트는 ADR-06 §6의 `auth: "flow"`다. 핸들러는 `FlowContext`(`AuthDeps`)만 받고, 게이트는 `AUTH_RATE_LIMIT`를 먼저 확인한다.
-- 지금 `auth` 라우트는 `package: null`만 선언할 수 있다. 패키지 이름을 검증해 넘겨받는 flow 라우트 종류를 더한다.
+- ADR-06 §6의 auth 엔드포인트에 `auth: "oidc"` 종류를 더한다. `access`가 Access JWT를 게이트에서 검증하듯,
+  게이트가 요청 상한(`AUTH_RATE_LIMIT`) → 패키지 이름(신규 규칙, 400) → OIDC JWT(401) 순서로 검사한 뒤에만 핸들러를 부른다.
+  그래서 서명을 검증하기 전에는 auth 상태(신뢰 정책, `jti`)도 조회하지 않는다.
+- 핸들러는 `OidcContext`(`FlowContext` + 검증한 패키지 이름과 클레임)를 받는다. 패키지 데이터 포트와 `env`는 없다(INV-4 예외의 경계).
+- 하위 경로 `REGISTRY_URL`에서 호스트 루트로 온 교환 요청은 레지스트리 밖 경로라 404다.
 - `toRoutingPath()`가 `/-/npm/v1/oidc/token/exchange/package/` 뒤의 이름을 한 세그먼트로 합치게 한다.
   `test/routing.differential.test.ts`의 오라클(`test/support/legacy-router.ts`)도 함께 고친다.
 - `AuthStore`에 정책 조회와 `jti` 기록을 더한다. `authStoreContract`도 함께 늘린다.
@@ -204,6 +212,7 @@ minpm trust remove <id>
 - **dist-tag 변경.** npm 11.21.0 이상은 trusted publishing으로 dist-tag도 바꿀 수 있다. 그때 같은 교환 엔드포인트를 부르는지 확인한다.
   부른다면 교환 토큰이 `publish` 권한이라 그대로 동작한다.
 - **rate limit 키.** GitHub-hosted runner는 여러 조직이 IP 대역을 함께 쓴다. IP별 상한이 정상 CI 요청을 막는지 확인하고 필요하면 키를 바꾼다.
+  알려진 경우: 예시 설정(분당 10회)에서 한 job이 패키지를 10개 넘게 게시하면 11번째부터 429다. 지금은 운영 문서에서 상한을 올리라고 안내한다.
 
 ## 결과
 
@@ -215,10 +224,10 @@ minpm trust remove <id>
 
 ## 구현 순서
 
-1. 토큰 권한 저장 변경: migration 0004의 `tokens` 재생성과 `token_grants`, `TokenRecord`·`TokenScopes`·`checkAccess`, `token-sql`·CLI, 계약 테스트
-2. migration 0004의 신뢰 정책·`jti` 테이블, `AuthStore`의 정책 조회·`jti` 기록과 계약 테스트
-3. 라우팅(`toRoutingPath`, 이름을 받는 flow 라우트)과 differential test
-4. JWT 검증과 교환 핸들러. 로컬 JWKS로 서명한 JWT로 정책 일치·불일치, 만료, 다른 `aud`·`iss`, self-hosted runner, 재사용, 로그를 검사한다
-5. `minpm trust add/list/remove`
-6. `scheduled`의 만료 토큰 정리
-7. 운영 문서: GitHub Actions workflow 예시, 하위 경로 제약, `--loglevel verbose` 디버깅
+1. ~~토큰 권한 저장 변경: migration 0004의 `tokens` 재생성과 `token_grants`, `TokenRecord`·`TokenScopes`·`checkAccess`, `token-sql`·CLI, 계약 테스트~~
+2. ~~migration 0004의 신뢰 정책·`jti` 테이블, `AuthStore`의 정책 조회·`jti` 기록과 계약 테스트~~
+3. ~~라우팅(`toRoutingPath`, `auth: "oidc"` 라우트)과 differential test~~
+4. ~~JWT 검증과 교환 핸들러. 로컬 JWKS로 서명한 JWT로 정책 일치·불일치, 만료, 다른 `aud`·`iss`, self-hosted runner, 재사용, 로그를 검사한다~~
+5. ~~`minpm trust add/list/remove`~~
+6. ~~`scheduled`의 만료 토큰 정리~~
+7. ~~운영 문서: GitHub Actions workflow 예시, 하위 경로 제약, `--loglevel verbose` 디버깅~~ ([CI에서 게시하기](../operations/ci-publishing.md))

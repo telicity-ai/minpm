@@ -10,7 +10,7 @@
 | ADR-04 | 기존 native cache 통합 및 Local Agent                                             | 보류               |
 | ADR-05 | AWS S3·MinIO 등 대체 Object Storage                                               | 어댑터 경계만 설계 |
 | ADR-06 | [토큰 모델과 발급 경로](adr/ADR-06-token-issuance.md)                             | 채택               |
-| ADR-07 | [CI OIDC 교환 (npm trusted publishing)](adr/ADR-07-ci-oidc-trusted-publishing.md) | 제안               |
+| ADR-07 | [CI OIDC 교환 (npm trusted publishing)](adr/ADR-07-ci-oidc-trusted-publishing.md) | 채택               |
 
 ## 마일스톤 (spec §11.1)
 
@@ -67,6 +67,7 @@
 ## 운영
 
 - [배포](operations/deploy.md) — 별도 배포 프로젝트, 바인딩 계약, 첫 배포
+- [CI에서 게시하기](operations/ci-publishing.md) — npm trusted publishing(GitHub Actions OIDC)과 `minpm trust`
 - [백업](operations/backup.md)
 - [복원·이전](operations/restore.md)
 - [업그레이드](operations/upgrade.md)

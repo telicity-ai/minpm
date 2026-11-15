@@ -1,19 +1,32 @@
-import type { AuthCodeRecord, AuthStore, TokenRecord } from "@minpm/storage-ports";
+import type {
+  AuthCodeRecord,
+  AuthStore,
+  OidcJtiRecord,
+  TokenGrants,
+  TokenRecord,
+  TrustedPublisherRecord,
+} from "@minpm/storage-ports";
 
-/** AuthStore 계약의 참조 구현. `add`는 운영자 CLI의 D1 쓰기를 대신하는 테스트 도우미다. */
+/**
+ * AuthStore 계약의 참조 구현. `add`와 `addTrustedPublisher`는 운영자 CLI의 D1 쓰기를 대신하는 테스트 도우미다.
+ */
 export class InMemoryAuthStore implements AuthStore {
   readonly #tokens = new Map<string, TokenRecord>();
   readonly #codes = new Map<string, AuthCodeRecord>();
+  readonly #publishers: TrustedPublisherRecord[] = [];
+  readonly #jtis = new Map<string, OidcJtiRecord>();
+  #nextPublisherId = 1;
 
   async findTokenByPublicId(publicId: string): Promise<TokenRecord | null> {
-    return this.#tokens.get(publicId) ?? null;
+    const record = this.#tokens.get(publicId);
+    return record === undefined ? null : structuredClone(record);
   }
 
   async insertToken(record: TokenRecord): Promise<void> {
     if (this.#tokens.has(record.publicId)) {
       throw new Error(`token ${record.publicId} already exists`);
     }
-    this.#tokens.set(record.publicId, structuredClone(record));
+    this.#tokens.set(record.publicId, normalized(record));
   }
 
   async saveAuthCode(record: AuthCodeRecord): Promise<void> {
@@ -37,7 +50,56 @@ export class InMemoryAuthStore implements AuthStore {
     return record;
   }
 
-  async add(record: TokenRecord): Promise<void> {
-    this.#tokens.set(record.publicId, record);
+  async findTrustedPublishers(packageName: string): Promise<TrustedPublisherRecord[]> {
+    return this.#publishers.filter((p) => p.packageName === packageName).map((p) => structuredClone(p));
   }
+
+  async useOidcJti(record: OidcJtiRecord): Promise<boolean> {
+    for (const [key, used] of this.#jtis) {
+      if (used.expiresAt.getTime() <= record.usedAt.getTime()) {
+        this.#jtis.delete(key);
+      }
+    }
+    const key = JSON.stringify([record.issuer, record.jti]);
+    if (this.#jtis.has(key)) {
+      return false;
+    }
+    this.#jtis.set(key, structuredClone(record));
+    return true;
+  }
+
+  async purgeExpiredOidcTokens(expiresBefore: Date): Promise<number> {
+    let removed = 0;
+    for (const [publicId, token] of this.#tokens) {
+      if (token.issuedVia === "oidc" && token.expiresAt.getTime() <= expiresBefore.getTime()) {
+        this.#tokens.delete(publicId);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
+  async add(record: TokenRecord): Promise<void> {
+    this.#tokens.set(record.publicId, normalized(record));
+  }
+
+  /** 정책을 기록하고 붙은 id를 돌려준다. */
+  addTrustedPublisher(record: Omit<TrustedPublisherRecord, "id">): TrustedPublisherRecord {
+    const stored = { ...structuredClone(record), id: this.#nextPublisherId++ };
+    this.#publishers.push(stored);
+    return structuredClone(stored);
+  }
+}
+
+/** 계약대로 grants의 각 목록을 중복 없이 정렬해 둔다. */
+function normalized(record: TokenRecord): TokenRecord {
+  const copy = structuredClone(record);
+  if (copy.grants !== null) {
+    copy.grants = sortedGrants(copy.grants);
+  }
+  return copy;
+}
+
+function sortedGrants(grants: TokenGrants): TokenGrants {
+  return { scopes: [...new Set(grants.scopes)].sort(), packages: [...new Set(grants.packages)].sort() };
 }

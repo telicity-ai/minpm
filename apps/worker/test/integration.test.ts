@@ -34,7 +34,7 @@ async function seedToken(options: SeedOptions = {}) {
   const expiry = resolveTokenExpiry(permission, undefined, now);
   if (!expiry.ok) throw new Error(expiry.reason);
   const label = options.label ?? `label-${crypto.randomUUID()}`;
-  await env.DB.prepare(
+  await env.DB.exec(
     insertTokenSql({
       publicId: generated.publicId,
       tokenHash: generated.tokenHash,
@@ -42,12 +42,12 @@ async function seedToken(options: SeedOptions = {}) {
       subject: `subject-${crypto.randomUUID()}`,
       issuedVia: "cli",
       permission,
-      packageScopes: options.packageScopes ?? null,
+      grants: options.packageScopes ? { scopes: options.packageScopes, packages: [] } : null,
       createdAt: now,
       expiresAt: options.expiresAt ?? expiry.expiresAt,
       revokedAt: null,
     }),
-  ).run();
+  );
   return { token: generated.token, publicId: generated.publicId, label };
 }
 

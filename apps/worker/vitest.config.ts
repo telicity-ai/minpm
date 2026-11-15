@@ -13,6 +13,8 @@ export default defineConfig(async () => ({
           TOKEN_PEPPER: "test-pepper",
           TEST_MIGRATIONS: await readD1Migrations(migrationsDir),
         },
+        // migration을 처음부터 단계별로 적용해 보는 빈 D1 (test/migration-0004.test.ts). setup이 건드리지 않는다.
+        d1Databases: { MIGRATION_TEST_DB: "migration-test-db" },
       },
     }),
   ],

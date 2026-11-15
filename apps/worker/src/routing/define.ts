@@ -2,6 +2,7 @@ import {
   type AuthDeps,
   authenticate,
   checkAccess,
+  type GitHubOidcClaims,
   type PackageName,
   type Permission,
   type Principal,
@@ -9,8 +10,8 @@ import {
   RegistryError,
 } from "@minpm/registry-core";
 import { type Context, Hono } from "hono";
-import type { AccessContext, AccessIdentity, FlowContext, RequestContext } from "../context.ts";
-import { errorResponse } from "../http.ts";
+import type { AccessContext, AccessIdentity, FlowContext, OidcContext, RequestContext } from "../context.ts";
+import { errorResponse, oidcExchangeError } from "../http.ts";
 
 /** `app.fetch()`가 요청마다 받는 값. Hono에서는 `c.env`로 읽는다. */
 interface RequestBindings {
@@ -50,6 +51,8 @@ export interface AuthFlowFactory {
   deps(bindings: RequestBindings): AuthDeps;
   /** Access JWT 검증. 통과하지 못하거나 설정이 없으면 null이다. */
   verifyAccess(bindings: RequestBindings, request: Request): Promise<AccessIdentity | null>;
+  /** CI OIDC JWT(`Authorization: Bearer`) 검증 (ADR-07 §3). 통과하지 못하면 null이다. */
+  verifyOidc(bindings: RequestBindings, request: Request): Promise<GitHubOidcClaims | null>;
   /** `auth: "flow"` 라우트의 요청 상한. `unavailable`은 상한을 확인할 수 없다는 뜻이다(바인딩 없음). */
   rateLimit(bindings: RequestBindings, request: Request, route: string): Promise<"ok" | "limited" | "unavailable">;
 }
@@ -77,10 +80,18 @@ interface RouteBase {
  *
  * - `flow`: 토큰 없이 받는다. 요청 상한(rate limit)을 먼저 확인한다. 예: `POST /-/auth/token`
  * - `access`: Cloudflare Access JWT 검증을 통과해야 한다(실패하면 403). 예: `/-/web/authorize`
+ * - `oidc`: 요청 상한, 패키지 이름(신규 규칙), CI OIDC JWT 검증을 차례로 통과해야 한다(JWT 실패는 401).
+ *   예: `POST /-/npm/v1/oidc/token/exchange/package/{name}` (ADR-07)
  */
 interface AuthRouteBase extends Omit<RouteBase, "permission"> {
   permission: null;
   package: null;
+}
+
+interface OidcRouteBase extends Omit<RouteBase, "permission"> {
+  permission: null;
+  /** 교환 대상 패키지. 게시용 토큰을 주므로 신규 패키지 이름 규칙으로 검증한다. */
+  package: "publish";
 }
 
 /** `:name`을 패키지 이름으로 검증해 핸들러에 넘긴다. 게시는 신규 이름 규칙, 조회는 기존 규칙. */
@@ -92,7 +103,8 @@ export type RouteDef =
       handle: (ctx: RequestContext, pkg: PackageName, param: (key: string) => string) => Reply;
     })
   | (AuthRouteBase & { auth: "flow"; handle: (ctx: FlowContext) => Reply })
-  | (AuthRouteBase & { auth: "access"; handle: (ctx: AccessContext) => Reply });
+  | (AuthRouteBase & { auth: "access"; handle: (ctx: AccessContext) => Reply })
+  | (OidcRouteBase & { auth: "oidc"; handle: (ctx: OidcContext) => Reply });
 
 /**
  * 라우트 선언으로 Hono 앱을 만든다. 컨트롤러 계층이다.
@@ -119,7 +131,11 @@ export function createApp(
   for (const def of defs) {
     const allow = allowByPath.get(def.path) ?? [];
     app.on(def.method, def.path, (c) =>
-      def.auth === undefined ? serve(def, allow, c, makeAuth, makeContext) : serveAuthFlow(def, allow, c, flow),
+      def.auth === undefined
+        ? serve(def, allow, c, makeAuth, makeContext)
+        : def.auth === "oidc"
+          ? serveOidc(def, allow, c, flow)
+          : serveAuthFlow(def, allow, c, flow),
     );
   }
   // 위 라우트에서 처리되지 않은 메서드
@@ -226,6 +242,57 @@ async function serveAuthFlow(
     // 요청 본문(code, code_verifier)과 헤더(Access JWT)는 로그에 남기지 않는다 (ADR-06 §8).
     console.error("unhandled error", { route: def.name, error });
     return errorResponse(500, "internal error");
+  }
+}
+
+/**
+ * CI OIDC 교환 (ADR-07 §1, §7). 처리 순서는 메서드 → 요청 상한 429/503 → 패키지 이름 400 → OIDC JWT 401
+ * → auth 상태 포트만 담은 context → 핸들러다. JWT 서명을 검증하기 전에는 auth 상태(신뢰 정책, jti)도 조회하지 않는다.
+ * 패키지 데이터 어댑터(`makeContext`)는 부르지 않는다.
+ */
+async function serveOidc(
+  def: Extract<RouteDef, { auth: "oidc" }>,
+  allow: readonly string[],
+  c: Context<AppEnv>,
+  flow: AuthFlowFactory,
+): Promise<Response> {
+  const request = c.req.raw;
+  if (request.method === "HEAD" && def.head !== true) {
+    return methodNotAllowed(allow);
+  }
+  try {
+    const limit = await flow.rateLimit(c.env, request, def.name);
+    if (limit === "unavailable") {
+      return oidcExchangeError(503);
+    }
+    if (limit === "limited") {
+      return oidcExchangeError(429, { "retry-after": "60" });
+    }
+    const rawName = param(c, "name");
+    const parsed = parsePackageName(rawName, def.package);
+    if (!parsed.ok) {
+      return errorResponse(400, `invalid package name "${rawName}": ${parsed.errors.join("; ")}`);
+    }
+    const claims = await flow.verifyOidc(c.env, request);
+    if (claims === null) {
+      // 서명 검증 전이므로 클레임은 남기지 않는다 (ADR-07 §9).
+      console.warn("oidc exchange rejected", { route: def.name, stage: "jwt" });
+      return oidcExchangeError(401);
+    }
+    return await def.handle({
+      request,
+      registryUrl: c.env.registryUrl,
+      auth: flow.deps(c.env),
+      pkg: parsed.value,
+      claims,
+    });
+  } catch (error) {
+    if (error instanceof RegistryError) {
+      return errorResponse(error.status, error.message);
+    }
+    // Authorization 헤더(OIDC JWT)와 발급한 토큰은 로그에 남기지 않는다 (ADR-06 §8).
+    console.error("unhandled error", { route: def.name, error });
+    return oidcExchangeError(500);
   }
 }
 

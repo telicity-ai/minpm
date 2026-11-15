@@ -25,3 +25,12 @@ export const TOKEN_TTL_DAYS = {
 
 /** `minpm login`의 일회용 code 수명 (ADR-06 §3). 승인 직후 CLI가 바로 교환하므로 짧게 둔다. */
 export const AUTH_CODE_TTL_MS = 60 * 1000;
+
+/** CI OIDC 교환으로 받은 토큰의 수명 (ADR-07 §5). 클라이언트가 수명을 요청하지 않으므로 고정값이다. */
+export const OIDC_TOKEN_TTL_MS = 15 * 60 * 1000;
+
+/** 만료된 OIDC 교환 토큰 행을 지우기 전에 감사용으로 남겨 두는 기간 (ADR-07 §9, 초기값). */
+export const OIDC_TOKEN_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** 패키지 하나에 둘 수 있는 신뢰 정책 수 (ADR-07 §4). npmjs.com과 같다. */
+export const MAX_TRUSTED_PUBLISHERS_PER_PACKAGE = 10;

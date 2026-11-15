@@ -81,3 +81,42 @@ describe("차분 테스트: 오라클과 같은 결과를 낸다", () => {
     expect(mismatches.slice(0, 10), `불일치 ${mismatches.length}건`).toEqual([]);
   });
 });
+
+describe("차분 테스트: OIDC 교환 경로 (ADR-07)", () => {
+  // 무작위 경로는 최대 5세그먼트라 8세그먼트짜리 교환 경로에 닿지 않는다. 인코딩 변형을 고정 사례로 비교한다.
+  const BASE = "/-/npm/v1/oidc/token/exchange/package";
+  const PATHS = [
+    `${BASE}/@acme%2fui`,
+    `${BASE}/@acme%2Fui`,
+    `${BASE}/@acme/ui`,
+    `${BASE}/%40acme%2fui`,
+    `${BASE}/left-pad`,
+    `${BASE}/@acme%252fui`,
+    `${BASE}/@acme`,
+    `${BASE}/@acme/ui/extra`,
+    `${BASE}/@acme%2fUI`,
+    `${BASE}/%2e%2e`,
+    `${BASE}`,
+    "/-/npm/v1/oidc/token/exchange/@acme%2fui",
+    "/-/npm/v1/oidc/token/exchange/package%2f@acme%2fui",
+    "/-/npm/v2/oidc/token/exchange/package/@acme%2fui",
+    "/-/NPM/v1/oidc/token/exchange/package/@acme%2fui",
+    "/-%2fnpm/v1/oidc/token/exchange/package/@acme%2fui",
+    "/%2d/npm/v1/oidc/token/exchange/package/@acme%2fui",
+    "/-/npm/v1/oidc/token/exchange/package/@acme%2fui%00",
+  ];
+
+  it.each(PATHS.flatMap((path) => ["POST", "GET", "PUT"].map((method) => [method, path] as const)))(
+    "%s %s",
+    async (method, path) => {
+      expect(canonical(await probe(method, path))).toBe(canonical(legacy(method, path)));
+    },
+  );
+
+  it("정상 경로는 oidc.exchange를 고르고 이름을 한 세그먼트로 합친다", async () => {
+    expect(await probe("POST", `${BASE}/@acme%2fui`)).toMatchObject({
+      kind: "route",
+      route: { name: "oidc.exchange", pkg: { name: "@acme/ui" } },
+    });
+  });
+});

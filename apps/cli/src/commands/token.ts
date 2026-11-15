@@ -4,16 +4,18 @@ import { generateToken, type Permission, resolveTokenExpiry } from "@minpm/regis
 import { type Command, Option } from "commander";
 import { relativeTime, renderTable, sanitizeText } from "../token/format.ts";
 import {
+  buildSql,
   CliError,
-  type D1Target,
   executeD1,
   type RunWrangler,
   runWranglerProcess,
+  type TargetOptions,
+  targetOf,
   WranglerNotStartedError,
+  withTargetOptions,
 } from "../token/wrangler.ts";
 
 const PERMISSIONS: Permission[] = ["read", "publish", "admin"];
-const DEFAULT_DATABASE = "DB";
 
 type TokenRecord = Parameters<typeof insertTokenSql>[0];
 
@@ -44,12 +46,6 @@ const defaultDeps: TokenCommandDeps = {
   },
 };
 
-interface TargetOptions {
-  database?: string;
-  config?: string;
-  local?: boolean;
-}
-
 interface CreateOptions extends TargetOptions {
   label: string;
   permission?: Permission;
@@ -64,22 +60,6 @@ interface RevokeOptions extends TargetOptions {
   subject?: string;
 }
 
-// `-`로 시작하는 값은 wrangler가 옵션으로 해석할 수 있어 database는 식별자 형태만, config는 `-` 시작만 거부한다.
-const DATABASE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
-
-function targetOf(options: TargetOptions): D1Target {
-  const database = options.database ?? DEFAULT_DATABASE;
-  if (!DATABASE_NAME.test(database)) {
-    throw new CliError(
-      "--database must be a D1 database name, binding or id (letters, digits, '_' and '-', not starting with '-').",
-    );
-  }
-  if (options.config?.startsWith("-")) {
-    throw new CliError("--config must not start with '-'. Prefix relative paths with ./");
-  }
-  return { database, config: options.config, local: options.local === true };
-}
-
 /** 오류를 `minpm token <name>: 메시지`로 출력하고 종료 코드 1로 바꾼다. 토큰 원문은 이 경로에 들어오지 않는다. */
 async function guarded(name: string, deps: TokenCommandDeps, body: () => Promise<number>): Promise<number> {
   try {
@@ -87,15 +67,6 @@ async function guarded(name: string, deps: TokenCommandDeps, body: () => Promise
   } catch (error) {
     deps.stderr(`minpm token ${name}: ${error instanceof Error ? error.message : String(error)}\n`);
     return 1;
-  }
-}
-
-/** SQL 생성 함수는 제어 문자 등 잘못된 값에 Error를 던진다. 사용자 입력 오류로 바꿔 알린다. */
-function buildSql(build: () => string): string {
-  try {
-    return build();
-  } catch (error) {
-    throw new CliError(`Invalid value: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
@@ -164,7 +135,7 @@ export async function createToken(options: CreateOptions, deps: TokenCommandDeps
       subject: subject ?? null,
       issuedVia: "cli",
       permission,
-      packageScopes,
+      grants: packageScopes === null ? null : { scopes: packageScopes, packages: [] },
       createdAt: now,
       expiresAt: expiry.expiresAt,
       revokedAt: null,
@@ -208,20 +179,26 @@ function dateOf(value: unknown): Date | null {
     : null;
 }
 
-function scopesCell(value: unknown): { permission: string; scopes: string } {
+/**
+ * 패키지 제한 열. `all`은 `*`, `listed`는 scope(`@acme`)와 패키지(`@acme/ui`)를 이어서 보여 주고 비어 있으면 `(none)`이다.
+ * `grants_json`은 `listTokensSql`이 만든 `[["scope","@acme"],["package","@acme/ui"]]` 형태다. 형태가 다르면 `?`.
+ */
+function scopesCell(access: unknown, grantsJson: unknown): string {
+  if (access === "all") return "*";
+  if (access !== "listed") return "?";
   try {
-    const parsed: unknown = JSON.parse(String(value));
-    if (typeof parsed !== "object" || parsed === null) throw new Error("shape");
-    const { permission, packageScopes } = parsed as { permission?: unknown; packageScopes?: unknown };
-    const scopes =
-      packageScopes === undefined || packageScopes === null
-        ? "*"
-        : Array.isArray(packageScopes) && packageScopes.every((s) => typeof s === "string")
-          ? packageScopes.map(sanitizeText).join(",")
-          : "?";
-    return { permission: typeof permission === "string" ? sanitizeText(permission) : "?", scopes };
+    const parsed: unknown = JSON.parse(String(grantsJson));
+    if (!Array.isArray(parsed)) return "?";
+    const values: string[] = [];
+    for (const entry of parsed) {
+      if (!Array.isArray(entry) || (entry[0] !== "scope" && entry[0] !== "package") || typeof entry[1] !== "string") {
+        return "?";
+      }
+      values.push(entry[1]);
+    }
+    return values.length === 0 ? "(none)" : values.sort().map(sanitizeText).join(",");
   } catch {
-    return { permission: "?", scopes: "?" };
+    return "?";
   }
 }
 
@@ -247,13 +224,12 @@ export async function listTokens(options: TargetOptions, deps: TokenCommandDeps)
             : expires
               ? "active"
               : "?";
-      const { permission, scopes } = scopesCell(row.scopes_json);
       return [
         text(row.public_id),
         text(row.label),
         text(row.subject),
-        permission,
-        scopes,
+        typeof row.permission === "string" ? sanitizeText(row.permission) : "?",
+        scopesCell(row.package_access, row.grants_json),
         status,
         expires ? `${expires.toISOString()} (${relativeTime(expires, now)})` : "?",
         created ? created.toISOString() : "?",
@@ -296,13 +272,6 @@ export async function revokeTokens(options: RevokeOptions, deps: TokenCommandDep
     if (hasSubject) for (const id of ids) deps.stdout(`  ${sanitizeText(id)}\n`);
     return 0;
   });
-}
-
-function withTargetOptions(command: Command): Command {
-  return command
-    .option("--database <name>", "D1 database name or binding for wrangler", DEFAULT_DATABASE)
-    .option("--config <path>", "path to the wrangler config file")
-    .option("--local", "use the local D1 instead of the remote one");
 }
 
 /**

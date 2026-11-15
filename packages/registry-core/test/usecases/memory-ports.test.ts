@@ -46,7 +46,7 @@ describe("in-memory ports", () => {
       subject: null,
       issuedVia: "cli",
       permission: "read",
-      packageScopes: null,
+      grants: null,
       createdAt: new Date(0),
       expiresAt: new Date(1000),
       revokedAt: null,

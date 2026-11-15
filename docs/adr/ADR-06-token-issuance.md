@@ -112,14 +112,14 @@ Access 정책은 "누가 패키지를 설치하고 토큰을 받을 수 있는�
 
 아래 엔드포인트는 minpm 토큰 없이 받는다. 라우트 선언에서 `permission: null`과 함께 `auth`를 적는다.
 
-| 경로                                                | `auth`   | 받는 자격증명                 | 구현 시기                                                  |
-| --------------------------------------------------- | -------- | ----------------------------- | ---------------------------------------------------------- |
-| `GET /-/web/authorize`                              | `access` | Access JWT                    | #3 (`minpm login`)                                         |
-| `POST /-/web/authorize`                             | `access` | Access JWT                    | #3 (`minpm login`)                                         |
-| `POST /-/auth/token`                                | `flow`   | 일회용 code + `code_verifier` | #3 (`minpm login`)                                         |
-| `POST /-/auth/device`                               | `flow`   | 없음 (device 세션 시작)       | `--device`                                                 |
-| `POST /-/auth/device/token`                         | `flow`   | device code (폴링)            | `--device`                                                 |
-| `POST /-/npm/v1/oidc/token/exchange/package/{name}` | `flow`   | CI OIDC JWT                   | OIDC 교환 ([ADR-07](ADR-07-ci-oidc-trusted-publishing.md)) |
+| 경로                                                | `auth`   | 받는 자격증명                 | 구현 시기                                                     |
+| --------------------------------------------------- | -------- | ----------------------------- | ------------------------------------------------------------- |
+| `GET /-/web/authorize`                              | `access` | Access JWT                    | #3 (`minpm login`)                                            |
+| `POST /-/web/authorize`                             | `access` | Access JWT                    | #3 (`minpm login`)                                            |
+| `POST /-/auth/token`                                | `flow`   | 일회용 code + `code_verifier` | #3 (`minpm login`)                                            |
+| `POST /-/auth/device`                               | `flow`   | 없음 (device 세션 시작)       | `--device`                                                    |
+| `POST /-/auth/device/token`                         | `flow`   | device code (폴링)            | `--device`                                                    |
+| `POST /-/npm/v1/oidc/token/exchange/package/{name}` | `oidc`   | CI OIDC JWT                   | OIDC 교환 ([ADR-07](ADR-07-ci-oidc-trusted-publishing.md) §7) |
 
 INV-4("인증 전에는 R2/D1을 조회하지 않는다")에 아래 예외를 둔다.
 

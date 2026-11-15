@@ -5,5 +5,9 @@ blobStoreContract("in-memory", () => new InMemoryBlobStore());
 metadataStoreContract("in-memory", () => new InMemoryMetadataStore());
 authStoreContract("in-memory", () => {
   const store = new InMemoryAuthStore();
-  return { store, seed: (record) => store.add(record) };
+  return {
+    store,
+    seed: (record) => store.add(record),
+    seedTrustedPublisher: async (record) => store.addTrustedPublisher(record).id,
+  };
 });

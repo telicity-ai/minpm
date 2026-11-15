@@ -50,7 +50,7 @@ describe("loopback 로그인 (ADR-06 §3)", () => {
       subject: SUBJECT,
       issuedVia: "web",
       permission: "read",
-      packageScopes: null,
+      grants: null,
       revokedAt: null,
     });
     expect(JSON.stringify(stored)).not.toContain(result.token.split("_")[2]);
