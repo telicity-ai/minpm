@@ -1,4 +1,4 @@
--- §3.2 최소 D1 스키마. 시각 값은 모두 Unix epoch milliseconds(INTEGER)로 저장한다.
+-- §3.2 minimal D1 schema. All timestamps are Unix epoch milliseconds (INTEGER).
 
 CREATE TABLE packages (
   id INTEGER PRIMARY KEY,
@@ -21,16 +21,16 @@ CREATE TABLE versions (
   reservation_id TEXT,
   lease_expires_at INTEGER,
   published_at INTEGER,
-  -- INV-1: 같은 (package, version)은 하나뿐이다. reserveVersion 충돌 감지에 쓴다.
+  -- INV-1: one row per (package, version). Used to detect reserveVersion conflicts.
   UNIQUE (package_id, version),
-  -- INV-2: AVAILABLE 버전은 검증된 tarball 객체를 가리켜야 한다.
+  -- INV-2: an AVAILABLE version must point at a verified tarball object.
   CHECK (
     status <> 'AVAILABLE'
     OR (blob_key IS NOT NULL AND integrity IS NOT NULL AND shasum IS NOT NULL AND published_at IS NOT NULL)
   )
 );
 
--- reconcile이 임대 만료 STAGING을 찾는 경로 (§5.2)
+-- path reconcile uses to find lease-expired STAGING rows (§5.2)
 CREATE INDEX versions_status_lease ON versions (status, lease_expires_at);
 
 CREATE TABLE dist_tags (
@@ -42,7 +42,7 @@ CREATE TABLE dist_tags (
 
 CREATE TABLE tokens (
   id INTEGER PRIMARY KEY,
-  -- pepper keyed hash만 저장하고 토큰 원문은 저장하지 않는다 (§6.1).
+  -- store only the pepper-keyed hash; never the token plaintext (§6.1).
   token_hash TEXT NOT NULL UNIQUE,
   label TEXT,
   scopes_json TEXT NOT NULL,

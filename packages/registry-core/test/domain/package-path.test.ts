@@ -5,7 +5,7 @@ import { pkgName } from "../support.ts";
 
 describe("splitPackagePath", () => {
   it.each([
-    [["@acme/ui"], "@acme/ui", []], // @scope%2fname이 한 세그먼트로 디코딩된 형태
+    [["@acme/ui"], "@acme/ui", []], // @scope%2fname decoded as one segment
     [["@acme", "ui"], "@acme/ui", []],
     [["@acme", "ui", "1.0.0"], "@acme/ui", ["1.0.0"]],
     [["left-pad"], "left-pad", []],
@@ -14,20 +14,20 @@ describe("splitPackagePath", () => {
     expect(splitPackagePath(segments)).toEqual({ rawName, rest });
   });
 
-  it.each([[[]], [["@acme"]]])("이름 자리가 비면 null: %j", (segments) => {
+  it.each([[[]], [["@acme"]]])("null when the name slot is empty: %j", (segments) => {
     expect(splitPackagePath(segments)).toBeNull();
   });
 
-  it("이름은 검증하지 않는다 (검증은 parsePackageName의 몫)", () => {
+  it("does not validate the name (validation belongs to parsePackageName)", () => {
     expect(splitPackagePath(["Not Valid!"])).toEqual({ rawName: "Not Valid!", rest: [] });
   });
 });
 
 /**
- * 경로를 만드는 쪽(tarballPath)과 읽는 쪽(splitPackagePath, versionFromTarballFilename)이 서로의 역함수여야 한다.
- * 한쪽만 바뀌어 어긋나면 packument의 dist.tarball이 가리키는 URL을 라우터가 못 읽게 된다.
+ * The writer (tarballPath) and the readers (splitPackagePath, versionFromTarballFilename) must be inverses of each other.
+ * If only one side changes, the router can no longer read the URL that the packument's dist.tarball points at.
  */
-describe("tarball 경로 왕복", () => {
+describe("tarball path round trip", () => {
   it.each([
     ["@acme/ui", "1.0.0"],
     ["@acme/ui-kit", "2.0.0-beta.1+build.5"],
@@ -41,7 +41,7 @@ describe("tarball 경로 왕복", () => {
     expect(versionFromTarballFilename(pkg, split?.rest[1] ?? "")).toBe(version);
   });
 
-  it("scoped tarball 경로는 npm 표준 형태다", () => {
+  it("a scoped tarball path is the npm-standard shape", () => {
     expect(tarballPath(pkgName("@acme/ui"), "1.0.0")).toBe("@acme/ui/-/ui-1.0.0.tgz");
     expect(tarballPath(pkgName("left-pad"), "1.0.0")).toBe("left-pad/-/left-pad-1.0.0.tgz");
   });

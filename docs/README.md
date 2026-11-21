@@ -1,74 +1,74 @@
-# 문서
+# Docs
 
-## 결정 상태 (spec §1.4)
+## Decision status (spec §1.4)
 
-| ID     | 결정                                                                              | 상태               |
-| ------ | --------------------------------------------------------------------------------- | ------------------ |
-| ADR-01 | User-owned Cloudflare Worker + R2 + D1                                            | 채택               |
-| ADR-02 | R2를 tarball 원본, D1을 가변 상태의 source of truth로 사용                        | 채택               |
-| ADR-03 | Private scoped package 우선, 공개 패키지 fallback은 P1                            | 채택               |
-| ADR-04 | 기존 native cache 통합 및 Local Agent                                             | 보류               |
-| ADR-05 | AWS S3·MinIO 등 대체 Object Storage                                               | 어댑터 경계만 설계 |
-| ADR-06 | [토큰 모델과 발급 경로](adr/ADR-06-token-issuance.md)                             | 채택               |
-| ADR-07 | [CI OIDC 교환 (npm trusted publishing)](adr/ADR-07-ci-oidc-trusted-publishing.md) | 채택               |
+| ID     | Decision                                                                              | Status                                |
+| ------ | ------------------------------------------------------------------------------------- | ------------------------------------- |
+| ADR-01 | User-owned Cloudflare Worker + R2 + D1                                                | Accepted                              |
+| ADR-02 | R2 as the tarball source of record, D1 as the source of truth for mutable state       | Accepted                              |
+| ADR-03 | Private scoped packages first; public package fallback is P1                          | Accepted                              |
+| ADR-04 | Existing native cache integration and Local Agent                                     | Deferred                              |
+| ADR-05 | Alternative object storage such as AWS S3 and MinIO                                   | Only the adapter boundary is designed |
+| ADR-06 | [Token model and issuance paths](adr/ADR-06-token-issuance.md)                        | Accepted                              |
+| ADR-07 | [CI OIDC exchange (npm trusted publishing)](adr/ADR-07-ci-oidc-trusted-publishing.md) | Accepted                              |
 
-## 마일스톤 (spec §11.1)
+## Milestones (spec §11.1)
 
-| 마일스톤            | 범위                                       | 출하 기준                         |
-| ------------------- | ------------------------------------------ | --------------------------------- |
-| M0 Protocol spike   | npm publish payload·packument·R2 상한 검증 | 실제 Worker에 8 MiB 게시 성공     |
-| M1 Private Core     | D1 모델, R2, 인증, publish/read            | 표준 npm publish + install 성공   |
-| M2 Compatibility    | pnpm/Yarn/Bun, tags, lockfiles             | 4개 설치 매트릭스 통과            |
-| M3 Ops              | CLI, backup, reconcile, limits             | 새 계정 재배포·복구 검증          |
-| P1 Public Proxy     | scope routing, upstream cache              | private fallback 차단 + 비용 상한 |
-| P2 Storage adapters | S3/MinIO BlobStore                         | 계약·실환경 검증 후 결정          |
+| Milestone           | Scope                                             | Ship bar                                          |
+| ------------------- | ------------------------------------------------- | ------------------------------------------------- |
+| M0 Protocol spike   | Verify npm publish payload, packument, and R2 cap | Publish 8 MiB successfully to a real Worker       |
+| M1 Private Core     | D1 model, R2, auth, publish/read                  | Standard npm publish + install succeeds           |
+| M2 Compatibility    | pnpm/Yarn/Bun, tags, lockfiles                    | The 4-client install matrix passes                |
+| M3 Ops              | CLI, backup, reconcile, limits                    | Redeploy and restore verified on a new account    |
+| P1 Public Proxy     | scope routing, upstream cache                     | Block private fallback + cost ceiling             |
+| P2 Storage adapters | S3/MinIO BlobStore                                | Decide after contract and real-environment checks |
 
-## 결정된 사항
+## Settled decisions
 
-스펙 이후에 확정한 항목. 스펙 본문과 다른 부분은 여기가 우선한다.
+Items settled after the spec. Where this differs from the spec text, this wins.
 
-### URL 규칙: npm 레지스트리 표준을 따른다
+### URL rules: follow the npm registry standard
 
-- **레지스트리 주소는 운영자가 정한다.** 셀프 호스팅이므로 호스트와 하위 경로를 배포 프로젝트 `wrangler.jsonc`의 `REGISTRY_URL`로 지정한다
-  (예: `https://npm.example.com/`, `https://example.com/npm/`). 비우면 요청 origin을 쓴다.
-- **레지스트리 안의 경로는 registry.npmjs.org와 같다.**
+- **The operator chooses the registry address.** This is self-hosted, so set the host and any subpath with `REGISTRY_URL` in the deployment project's `wrangler.jsonc`
+  (for example `https://npm.example.com/`, `https://example.com/npm/`). If it is empty, the request origin is used.
+- **Paths inside the registry match registry.npmjs.org.**
 
-  | 용도      | 경로                                                                 |
+  | Use       | Path                                                                 |
   | --------- | -------------------------------------------------------------------- |
-  | packument | `/@scope%2fname` (클라이언트 기본), `/@scope/name`도 허용            |
-  | 버전      | `/@scope/name/1.0.0`                                                 |
+  | packument | `/@scope%2fname` (client default); `/@scope/name` is also accepted   |
+  | version   | `/@scope/name/1.0.0`                                                 |
   | tarball   | `/@scope/name/-/name-1.0.0.tgz` (unscoped: `/name/-/name-1.0.0.tgz`) |
   | dist-tag  | `/-/package/@scope%2fname/dist-tags[/tag]`                           |
 
-- packument의 `dist.tarball`은 `REGISTRY_URL` + 위 tarball 경로로 조회할 때마다 만든다. 클라이언트가 보낸 값은 저장하지 않는다.
-- 스펙 §3.1 예시(`/@acme%2Fui/-/ui-1.0.0.tgz`) 대신 npm 표준 형태를 쓴다. 라우터는 호환을 위해 두 형태를 모두 받는다.
+- A packument's `dist.tarball` is built on every read as `REGISTRY_URL` plus the tarball path above. The value the client sent is not stored.
+- Use the npm standard form instead of the spec §3.1 example (`/@acme%2Fui/-/ui-1.0.0.tgz`). The router accepts both forms for compatibility.
 
-### 패키지 이름: npm 이름 규칙을 따른다
+### Package names: follow npm name rules
 
-- npm 공식 검증기 [`validate-npm-package-name`](https://github.com/npm/validate-npm-package-name)을 그대로 쓴다.
-- 게시는 신규 패키지 규칙(`validForNewPackages`), 조회는 기존 패키지 규칙(`validForOldPackages`)을 적용한다.
-- 이름 형태는 `@organization/package-name`을 기본으로 한다. 어느 scope에 게시할 수 있는지는 이름 규칙이 아니라 정책(§7.1)에서 정한다.
+- Use the official npm validator [`validate-npm-package-name`](https://github.com/npm/validate-npm-package-name) as-is.
+- Publish applies the new-package rules (`validForNewPackages`). Reads apply the old-package rules (`validForOldPackages`).
+- The default name shape is `@organization/package-name`. Which scope may publish is not a name rule. Policy decides that (§7.1).
 
-## 열린 결정
+## Open decisions
 
-스펙에서 확정되지 않았거나 서로 충돌하는 항목. 결정되면 이 표에서 지우고 코드/스펙에 반영한다.
+Items the spec left unset, or that conflict with each other. When one is decided, delete it from this table and reflect it in the code and the spec.
 
-| 항목               | 현재 상태                                                                                                                                                           |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| FAILED 버전 재게시 | `UNIQUE(package_id, version)` 때문에 FAILED 행이 남으면 같은 버전을 다시 예약할 수 없다. 재사용(행 갱신) 여부를 정한다.                                             |
-| 8 MiB 게시 상한    | M0 벤치마크 후 재결정 (§11.2).                                                                                                                                      |
-| Unpublish          | v0.1 미지원, immutable version (§11.2).                                                                                                                             |
-| 사용자별 권한 제한 | 셀프 발급 상한을 올리는 규칙(Access 그룹, scope·패키지별 권한, RBAC). 별도 ADR로 정한다. 그때까지 셀프 발급은 `read`만 ([ADR-06](adr/ADR-06-token-issuance.md) §5). |
+| Item                          | Current state                                                                                                                                                                                                                                 |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Republish of a FAILED version | `UNIQUE(package_id, version)` means a leftover FAILED row cannot reserve the same version again. Decide whether reuse (updating the row) is allowed.                                                                                          |
+| 8 MiB publish cap             | Revisit after the M0 benchmark (§11.2).                                                                                                                                                                                                       |
+| Unpublish                     | Unsupported in v0.1. Immutable versions (§11.2).                                                                                                                                                                                              |
+| Per-user permission limits    | Rules that raise the self-service issuance ceiling (Access groups, per-scope and per-package permissions, RBAC). Settle them in a separate ADR. Until then, self-service issuance is `read` only ([ADR-06](adr/ADR-06-token-issuance.md) §5). |
 
-## 구조
+## Structure
 
-- [아키텍처](architecture.md) — 계층, 패키지 이름 해석의 소유, 의존 규칙(dependency-cruiser)과 knip
+- [Architecture](architecture.md) — layers, who owns package-name parsing, dependency rules (dependency-cruiser), and knip
 
-## 운영
+## Operations
 
-- [배포](operations/deploy.md) — 별도 배포 프로젝트, 바인딩 계약, 첫 배포
-- [CI에서 게시하기](operations/ci-publishing.md) — npm trusted publishing(GitHub Actions OIDC)과 `minpm trust`
-- [백업](operations/backup.md)
-- [복원·이전](operations/restore.md)
-- [업그레이드](operations/upgrade.md)
-- [릴리스](operations/release.md) — `@minpm/*` 버전과 게시 절차
+- [Deploy](operations/deploy.md) — separate deployment project, binding contract, first deploy
+- [Publishing from CI](operations/ci-publishing.md) — npm trusted publishing (GitHub Actions OIDC) and `minpm trust`
+- [Backup](operations/backup.md)
+- [Restore and transfer](operations/restore.md)
+- [Upgrade](operations/upgrade.md)
+- [Release](operations/release.md) — `@minpm/*` versions and the publish procedure

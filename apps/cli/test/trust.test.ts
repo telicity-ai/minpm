@@ -32,7 +32,7 @@ function harness(wrangler: Partial<WranglerResult> = {}) {
 const sqlOf = (calls: string[][]) => calls[0]?.[calls[0].indexOf("--command") + 1] ?? "";
 
 describe("trust add", () => {
-  it("검증한 값으로 trust-sql이 만든 그대로 실행하고 id를 보고한다", async () => {
+  it("runs the SQL trust-sql built from the validated values unchanged and reports the id", async () => {
     const h = harness({ stdout: json(ok([{ id: 3 }])) });
     const code = await addTrust(
       { package: "@acme/ui", github: "acme/ui", workflow: "release.yml", environment: "release" },
@@ -58,7 +58,7 @@ describe("trust add", () => {
     expect(h.out()).toContain("environment: release");
   });
 
-  it("environment를 생략하면 (any)", async () => {
+  it("omitting environment is (any)", async () => {
     const h = harness({ stdout: json(ok([{ id: 1 }])) });
     expect(await addTrust({ package: "@acme/ui", github: "acme/ui", workflow: "release.yml" }, h.deps)).toBe(0);
     expect(sqlOf(h.calls)).toContain("'release.yml', NULL,");
@@ -67,35 +67,35 @@ describe("trust add", () => {
 
   it.each([
     [
-      "게시 규칙에 맞지 않는 패키지 이름",
+      "package name that does not match the publish rules",
       { package: "@acme/UI", github: "acme/ui", workflow: "release.yml" },
       /package name/,
     ],
-    ["owner 없는 저장소", { package: "@acme/ui", github: "ui", workflow: "release.yml" }, /repository/],
+    ["repository without an owner", { package: "@acme/ui", github: "ui", workflow: "release.yml" }, /repository/],
     [
-      "경로가 있는 workflow",
+      "workflow with a path",
       { package: "@acme/ui", github: "acme/ui", workflow: ".github/workflows/release.yml" },
       /workflow/,
     ],
     [
-      "빈 environment",
+      "empty environment",
       { package: "@acme/ui", github: "acme/ui", workflow: "release.yml", environment: "" },
       /environment/,
     ],
-  ])("%s는 wrangler를 부르지 않고 거부한다", async (_name, options, message) => {
+  ])("rejects %s without calling wrangler", async (_name, options, message) => {
     const h = harness();
     expect(await addTrust(options, h.deps)).toBe(1);
     expect(h.calls).toHaveLength(0);
     expect(h.err()).toMatch(message);
   });
 
-  it("상한에 걸려 행이 없으면 실패를 알린다", async () => {
+  it("reports failure when the cap inserts no row", async () => {
     const h = harness({ stdout: json(ok([])) });
     expect(await addTrust({ package: "@acme/ui", github: "acme/ui", workflow: "release.yml" }, h.deps)).toBe(1);
     expect(h.err()).toContain("already has 10 trusted publishers");
   });
 
-  it("같은 정책이 있으면(UNIQUE) 알아보기 쉬운 메시지로 바꾼다", async () => {
+  it("turns a duplicate policy (UNIQUE) into a readable message", async () => {
     const h = harness({ exitCode: 1, stderr: "UNIQUE constraint failed: trusted_publishers.package_name" });
     expect(await addTrust({ package: "@acme/ui", github: "acme/ui", workflow: "release.yml" }, h.deps)).toBe(1);
     expect(h.err()).toContain("already exists for @acme/ui");
@@ -115,7 +115,7 @@ describe("trust list", () => {
     ...over,
   });
 
-  it("표로 출력하고 제어 문자를 치환한다", async () => {
+  it("prints a table and replaces control characters", async () => {
     const h = harness({ stdout: json(ok([row(), row({ id: 2, environment: "re\u001b[31mlease" })])) });
     expect(await listTrust({}, h.deps)).toBe(0);
     expect(sqlOf(h.calls)).toBe(listTrustedPublishersSql());
@@ -125,7 +125,7 @@ describe("trust list", () => {
     expect(lines[2]).toContain("re?[31mlease");
   });
 
-  it("패키지를 주면 그 패키지만 조회하고, 없으면 안내한다", async () => {
+  it("with a package, queries only that package, and reports when there are none", async () => {
     const h = harness();
     expect(await listTrust({ package: "@acme/ui" }, h.deps)).toBe(0);
     expect(sqlOf(h.calls)).toBe(listTrustedPublishersSql("@acme/ui"));
@@ -134,7 +134,7 @@ describe("trust list", () => {
 });
 
 describe("trust remove", () => {
-  it("지우고, 이미 발급한 토큰을 회수하는 방법을 알린다", async () => {
+  it("removes it and says how to revoke tokens already issued", async () => {
     const h = harness({ stdout: json(ok([{ id: 4, package_name: "@acme/ui" }])) });
     expect(await removeTrust({ id: "4" }, h.deps)).toBe(0);
     expect(sqlOf(h.calls)).toBe(deleteTrustedPublisherSql(4));
@@ -142,7 +142,7 @@ describe("trust remove", () => {
     expect(h.err()).toContain("minpm token revoke --subject");
   });
 
-  it("없는 id는 실패이고, 숫자가 아닌 id는 wrangler를 부르지 않는다", async () => {
+  it("a missing id fails, and a non-numeric id does not call wrangler", async () => {
     const missing = harness();
     expect(await removeTrust({ id: "9" }, missing.deps)).toBe(1);
     expect(missing.err()).toContain("no trusted publisher with id 9");
@@ -154,7 +154,7 @@ describe("trust remove", () => {
   });
 });
 
-describe("명령 등록", () => {
+describe("command registration", () => {
   async function run(args: string[], h: ReturnType<typeof harness>) {
     const program = new Command().exitOverride();
     registerTrust(program, h.deps);

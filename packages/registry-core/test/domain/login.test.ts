@@ -21,11 +21,11 @@ const parse = (overrides: Record<string, string | null> = {}) => {
 };
 
 describe("PKCE (RFC 7636)", () => {
-  it("RFC 7636 Appendix B의 S256 예시와 같다", async () => {
+  it("matches the S256 example in RFC 7636 Appendix B", async () => {
     expect(await pkceChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")).toBe(CHALLENGE);
   });
 
-  it("createLoginRequest는 맞는 쌍과 매번 다른 state를 만든다", async () => {
+  it("createLoginRequest builds a matching pair and a different state each time", async () => {
     const a = await createLoginRequest();
     const b = await createLoginRequest();
     expect(await pkceChallenge(a.codeVerifier)).toBe(a.codeChallenge);
@@ -35,18 +35,18 @@ describe("PKCE (RFC 7636)", () => {
   });
 
   it.each([
-    ["42자", "a".repeat(42), false],
-    ["43자", "a".repeat(43), true],
-    ["128자", "a".repeat(128), true],
-    ["129자", "a".repeat(129), false],
-    ["허용 밖 문자", `${"a".repeat(42)}+`, false],
+    ["42 chars", "a".repeat(42), false],
+    ["43 chars", "a".repeat(43), true],
+    ["128 chars", "a".repeat(128), true],
+    ["129 chars", "a".repeat(129), false],
+    ["character outside the alphabet", `${"a".repeat(42)}+`, false],
   ])("code_verifier %s", (_name, verifier, expected) => {
     expect(isValidCodeVerifier(verifier)).toBe(expected);
   });
 });
 
 describe("parseAuthorizeRequest", () => {
-  it("올바른 요청을 받는다", () => {
+  it("accepts a valid request", () => {
     expect(parse({ client: "dev-laptop" })).toEqual({
       ok: true,
       value: { redirectUri: valid.redirect_uri, codeChallenge: CHALLENGE, state: valid.state, client: "dev-laptop" },
@@ -56,40 +56,40 @@ describe("parseAuthorizeRequest", () => {
   it.each([
     ["localhost", "http://localhost:53682/"],
     ["https", "https://127.0.0.1:53682/"],
-    ["포트 없음", "http://127.0.0.1/"],
-    ["포트 0", "http://127.0.0.1:0/"],
-    ["포트 범위 밖", "http://127.0.0.1:65536/"],
-    ["경로", "http://127.0.0.1:53682/callback"],
-    ["쿼리", "http://127.0.0.1:53682/?x=1"],
+    ["no port", "http://127.0.0.1/"],
+    ["port 0", "http://127.0.0.1:0/"],
+    ["port out of range", "http://127.0.0.1:65536/"],
+    ["path", "http://127.0.0.1:53682/callback"],
+    ["query", "http://127.0.0.1:53682/?x=1"],
     ["fragment", "http://127.0.0.1:53682/#x"],
     ["userinfo", "http://a@127.0.0.1:53682/"],
-    ["다른 호스트로 끝남", "http://127.0.0.1:53682/.evil.example/"],
-    ["외부 호스트", "http://evil.example:53682/"],
+    ["ends as a different host", "http://127.0.0.1:53682/.evil.example/"],
+    ["external host", "http://evil.example:53682/"],
     ["IPv6", "http://[::1]:53682/"],
-    ["없음", null],
-  ])("redirect_uri: %s는 거부한다", (_name, redirect) => {
+    ["missing", null],
+  ])("redirect_uri: %s is rejected", (_name, redirect) => {
     expect(parse({ redirect_uri: redirect }).ok).toBe(false);
   });
 
   it.each([
     ["plain", { code_challenge_method: "plain" }],
-    ["method 없음", { code_challenge_method: null }],
-    ["challenge 길이", { code_challenge: CHALLENGE.slice(1) }],
-    ["challenge 문자", { code_challenge: `${CHALLENGE.slice(1)}=` }],
-    ["state 짧음", { state: "short" }],
-    ["state 문자", { state: "abcdefghijklmnop<script>" }],
-  ])("%s는 거부한다", (_name, overrides) => {
+    ["method missing", { code_challenge_method: null }],
+    ["challenge length", { code_challenge: CHALLENGE.slice(1) }],
+    ["challenge character", { code_challenge: `${CHALLENGE.slice(1)}=` }],
+    ["state too short", { state: "short" }],
+    ["state character", { state: "abcdefghijklmnop<script>" }],
+  ])("%s is rejected", (_name, overrides) => {
     expect(parse(overrides).ok).toBe(false);
   });
 
-  it("형식이 맞지 않는 client는 요청을 거부하지 않고 null로 둔다", () => {
+  it("a client with a bad format is left null instead of rejecting the request", () => {
     const result = parse({ client: "<b>evil</b>" });
     expect(result.ok && result.value.client).toBeNull();
   });
 });
 
-describe("일회용 code", () => {
-  it("원문과 해시를 만들고, 해시는 같은 원문에서 같다", async () => {
+describe("one-time code", () => {
+  it("builds a plaintext and a hash, and the hash matches the same plaintext", async () => {
     const { code, codeHash } = await generateAuthCode();
     expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(codeHash).toMatch(/^[0-9a-f]{64}$/);

@@ -4,8 +4,8 @@ import { D1AuthStore } from "@minpm/metadata-d1";
 import { describe, expect, it } from "vitest";
 
 /**
- * migration 0004 (ADR-07 §5): `tokens.scopes_json`을 `permission`·`package_access` 컬럼과 `token_grants`로 옮긴다.
- * 빈 D1에 0003까지 적용하고 이전 형태의 행을 넣은 뒤 0004를 적용해, 변환이 권한을 넓히지 않는지 본다.
+ * Migration 0004 (ADR-07 §5): moves `tokens.scopes_json` into the `permission` and `package_access` columns and `token_grants`.
+ * Applies through 0003 on an empty D1, inserts rows in the old shape, then applies 0004 and checks that the conversion does not widen permissions.
  */
 
 const before0004 = env.TEST_MIGRATIONS.filter((m) => m.name < "0004");
@@ -20,7 +20,7 @@ interface LegacyRow {
   revokedAt?: number;
 }
 
-/** 0002 시점의 `tokens`에 넣을 행. 정상 행과, 이전 코드도 쓰지 못하던 깨진 행을 섞는다. */
+/** Rows to insert into `tokens` as of 0002. Mixes valid rows with broken rows the old code could not use either. */
 const LEGACY: LegacyRow[] = [
   { id: "scopedpublish001", scopesJson: '{"permission":"publish","packageScopes":["@beta","@acme","@acme"]}' },
   { id: "unrestricted0001", scopesJson: '{"permission":"read"}' },
@@ -38,7 +38,7 @@ const LEGACY: LegacyRow[] = [
 ];
 
 describe("migration 0004", () => {
-  it("기존 토큰을 변환하고, 깨진 행은 아무것도 허용하지 않는 회수된 토큰으로 옮긴다", async () => {
+  it("converts existing tokens and moves broken rows to revoked tokens that allow nothing", async () => {
     const db = env.MIGRATION_TEST_DB;
     expect(before0004.map((m) => m.name)).toHaveLength(3);
     await applyD1Migrations(db, before0004);
@@ -88,7 +88,7 @@ describe("migration 0004", () => {
       if (row.revokedAt !== undefined) {
         expect(record.revokedAt, row.id).toEqual(new Date(row.revokedAt));
       } else {
-        // migration 시점(초 단위)으로 회수된다.
+        // Revoked at the migration time (second resolution).
         expect(record.revokedAt?.getTime(), row.id).toBeGreaterThanOrEqual(Math.floor(migratedAt / 1000) * 1000 - 1000);
       }
     }

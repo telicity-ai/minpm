@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 const NOW = 1_700_000_000_000;
 
 describe("D1 schema (§3.2)", () => {
-  // 테스트 간 D1 상태가 공유되므로 매번 데이터를 비우고 시작한다.
+  // D1 state is shared across tests, so each test starts by clearing data.
   beforeEach(async () => {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM dist_tags"),
@@ -17,8 +17,8 @@ describe("D1 schema (§3.2)", () => {
     ]);
   });
 
-  it("migration이 모든 테이블을 만든다", async () => {
-    // _cf_*, sqlite_* 내부 테이블과 wrangler의 d1_migrations는 제외한다.
+  it("migrations create every table", async () => {
+    // Excludes _cf_* and sqlite_* internal tables and wrangler's d1_migrations.
     const { results } = await env.DB.prepare(
       `SELECT name FROM sqlite_master
        WHERE type = 'table'
@@ -40,14 +40,14 @@ describe("D1 schema (§3.2)", () => {
     ]);
   });
 
-  it("settings.schema_version이 코드의 SCHEMA_VERSION과 일치한다", async () => {
+  it("settings.schema_version matches SCHEMA_VERSION in code", async () => {
     const row = await env.DB.prepare("SELECT value_json FROM settings WHERE key = 'schema_version'").first<{
       value_json: string;
     }>();
     expect(JSON.parse(row?.value_json ?? "null")).toBe(SCHEMA_VERSION);
   });
 
-  it("INV-1: 같은 (package, version)은 두 번 예약할 수 없다", async () => {
+  it("INV-1: the same (package, version) cannot be reserved twice", async () => {
     const reserve = env.DB.prepare(
       "INSERT INTO versions (package_id, version, status, reservation_id) VALUES (1, '1.0.0', 'STAGING', ?1)",
     );
@@ -55,7 +55,7 @@ describe("D1 schema (§3.2)", () => {
     await expect(reserve.bind("r2").run()).rejects.toThrow(/UNIQUE/);
   });
 
-  it("tokens는 public_id로 조회하고, 같은 public_id를 두 번 발급할 수 없다 (ADR-06)", async () => {
+  it("tokens are looked up by public_id, and the same public_id cannot be issued twice (ADR-06)", async () => {
     const insert = env.DB.prepare(
       `INSERT INTO tokens (public_id, token_hash, label, subject, issued_via, permission, package_access, expires_at, created_at)
        VALUES (?1, 'h', 'ci', 'ops@example.com', 'cli', 'read', 'all', ?2, ?3)`,
@@ -65,7 +65,7 @@ describe("D1 schema (§3.2)", () => {
     await expect(insert.bind("abcdefghijklmnop", NOW + 1000, NOW).run()).rejects.toThrow(/UNIQUE/);
   });
 
-  it("tokens: 만료 없는 토큰과 알 수 없는 발급 경로는 만들 수 없다 (ADR-06 §4)", async () => {
+  it("tokens: a token with no expiry or an unknown issuance path cannot be created (ADR-06 §4)", async () => {
     const insert = (expires: number | null, via: string) =>
       env.DB.prepare(
         `INSERT INTO tokens (public_id, token_hash, issued_via, permission, package_access, expires_at, created_at)
@@ -77,17 +77,17 @@ describe("D1 schema (§3.2)", () => {
     await expect(insert(NOW + 1, "email")).rejects.toThrow(/CHECK/);
   });
 
-  it("INV-2: blob 정보가 없는 버전은 AVAILABLE이 될 수 없다", async () => {
+  it("INV-2: a version with no blob info cannot become AVAILABLE", async () => {
     await expect(
       env.DB.prepare("INSERT INTO versions (package_id, version, status) VALUES (1, '1.0.0', 'AVAILABLE')").run(),
     ).rejects.toThrow(/CHECK/);
   });
 
-  it("tokens에 scopes_json이 없다: 이전 코드는 권한을 넓히지 않고 실패한다 (ADR-07 §5)", async () => {
+  it("tokens has no scopes_json: old code fails without widening permissions (ADR-07 §5)", async () => {
     await expect(env.DB.prepare("SELECT scopes_json FROM tokens").all()).rejects.toThrow(/scopes_json/);
   });
 
-  it("trusted_publishers: 같은 정책은 두 번 넣을 수 없다 (environment NULL 포함)", async () => {
+  it("trusted_publishers: the same policy cannot be inserted twice (including a NULL environment)", async () => {
     await env.DB.prepare("DELETE FROM trusted_publishers").run();
     const insert = (environment: string | null) =>
       env.DB.prepare(
@@ -103,7 +103,7 @@ describe("D1 schema (§3.2)", () => {
     await expect(insert("")).rejects.toThrow(/CHECK/);
   });
 
-  it("trusted_publishers: 모르는 provider는 넣을 수 없다", async () => {
+  it("trusted_publishers: an unknown provider cannot be inserted", async () => {
     await expect(
       env.DB.prepare(
         `INSERT INTO trusted_publishers (package_name, provider, owner, repository, workflow, created_at)

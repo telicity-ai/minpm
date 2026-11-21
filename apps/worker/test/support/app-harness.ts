@@ -16,34 +16,34 @@ import { createApp, type RouteDef } from "../../src/routing/define.ts";
 import { unusedAuthFlow } from "./auth-flow-fixture.ts";
 
 /**
- * 라우트 단위 테스트용 공용 하네스. 어느 기능도 소유하지 않는 고정 파일이다 (docs/plan/m1.md).
+ * Shared harness for route-level tests. A fixed file that no feature owns (docs/plan/m1.md).
  *
- * 실제 인증(`authenticate`)을 거치지 않는다. 대신 호출자가 넘긴 `Principal`을 그대로 쓰고,
- * 라우트가 선언한 권한·scope는 같은 정책 함수(`checkAccess`)로 검사해 403을 돌려준다.
- * 그래서 F3가 인증을 구현하거나 바꿔도 이 하네스와 이를 쓰는 라우트 테스트(F4 입력 검증, F6 조회)는 영향을 받지 않는다.
- * 인증 경로 자체(401, 토큰 해석, `makeContext` 호출 순서)는 `auth-gate.test.ts`·`security.auth.test.ts`의 몫이다.
+ * It does not go through real authentication (`authenticate`). It uses the `Principal` the caller passed as-is,
+ * and checks the permission and scope the route declared with the same policy function (`checkAccess`), returning 403.
+ * So if F3 implements or changes authentication, this harness and the route tests that use it (F4 input validation, F6 reads) are unaffected.
+ * The auth path itself (401, token parsing, `makeContext` call order) belongs to `auth-gate.test.ts` and `security.auth.test.ts`.
  *
- * 패키지 데이터 포트는 in-memory 구현이다. 데이터는 `harness.deps`로 직접 심는다
- * (예: `deps.metadata.reserveVersion(...)`, `deps.blobs.putIfAbsent(...)`).
+ * Package-data ports are in-memory. Seed data directly through `harness.deps`
+ * (for example `deps.metadata.reserveVersion(...)`, `deps.blobs.putIfAbsent(...)`).
  */
 
 export interface TestAppOptions {
-  /** 인증을 통과한 호출자로 취급한다. `principal()`로 쉽게 만든다. */
+  /** Treated as a caller who passed authentication. Easy to build with `principal()`. */
   principal: Principal;
-  /** 생략하면 새 in-memory 포트. 실패 주입 래퍼를 넣고 싶으면 직접 만들어 넘긴다. */
+  /** Omitted, a new in-memory port. Pass your own to inject a failure wrapper. */
   deps?: RegistryDeps;
-  /** 생략하면 실제 라우트 테이블(`routes/index.ts`). 핸들러 도달을 확인하는 테스트는 직접 만든 라우트를 넘긴다. */
+  /** Omitted, the real route table (`routes/index.ts`). Tests that check handler reach pass a route they built. */
   routes?: readonly RouteDef[];
 }
 
 export interface TestApp {
   deps: RegistryDeps;
   principal: Principal;
-  /** 요청 origin(`https://registry.test`)을 레지스트리 주소로 쓰는 환경에서 요청 하나를 처리한다. */
+  /** Handles one request in an environment that uses the request origin (`https://registry.test`) as the registry URL. */
   send(method: string, path: string, init?: Omit<RequestInit, "method">): Promise<Response>;
 }
 
-/** 테스트용 호출자. `packageScopes`를 주면 그 scope의 패키지로만 제한된다. */
+/** A caller for tests. Passing `packageScopes` limits it to packages in those scopes. */
 export function principal(permission: Permission, packageScopes?: string[]): Principal {
   return {
     tokenId: `test-${permission}`,
@@ -56,7 +56,7 @@ export function createTestApp(options: TestAppOptions): TestApp {
   const deps: RegistryDeps = options.deps ?? createInMemoryDeps();
   const defs = options.routes ?? routes;
 
-  // 게이트의 인증 단계는 permission이 null인 라우트에서 건너뛴다. 권한 검사는 핸들러 앞에서 같은 정책 함수로 한다.
+  // The gate's authentication step is skipped on routes whose permission is null. The permission check uses the same policy function in front of the handler.
   const injected: readonly RouteDef[] = defs.map((def) => {
     const required = def.permission;
     if (required === null) {

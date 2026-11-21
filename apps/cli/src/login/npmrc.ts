@@ -4,18 +4,18 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 /**
- * `~/.npmrc`에 레지스트리 토큰을 쓴다 (ADR-06 §3). npm·pnpm·Bun이 같은 키를 읽는다.
- * 토큰 원문은 파일에만 쓰고 출력·로그에 남기지 않는다.
+ * Writes the registry token to `~/.npmrc` (ADR-06 §3). npm, pnpm, and Bun read the same key.
+ * The token plaintext is written only to the file, never to output or logs.
  */
 
-/** npm이 레지스트리 토큰을 찾는 키. `https://npm.example.com/npm/` → `//npm.example.com/npm/:_authToken` */
+/** Key npm looks up for a registry token. `https://npm.example.com/npm/` → `//npm.example.com/npm/:_authToken` */
 export function authTokenKey(registry: URL): string {
   return `//${registry.host}${registry.pathname}:_authToken`;
 }
 
 /**
- * `key=value` 줄을 넣거나 바꾼다. 같은 키의 기존 줄은 모두 지우고 끝에 한 줄을 더한다. 나머지 줄은 그대로 둔다.
- * 키 비교는 앞뒤 공백을 무시한다(npm의 ini 파서와 같다).
+ * Inserts or replaces `key=value` lines. Every existing line with the same key is removed and one line is appended. Other lines stay as they are.
+ * Key comparison ignores surrounding whitespace (same as npm's ini parser).
  */
 export function upsertNpmrc(content: string, entries: readonly (readonly [key: string, value: string])[]): string {
   const keys = new Set(entries.map(([key]) => key));
@@ -29,12 +29,12 @@ export function upsertNpmrc(content: string, entries: readonly (readonly [key: s
   return `${[...kept, ...entries.map(([key, value]) => `${key}=${value}`)].join("\n")}\n`;
 }
 
-/** npm과 같은 순서로 사용자 설정 파일 위치를 정한다. */
+/** Resolves the user config file path in the same order as npm. */
 export function userNpmrcPath(env: Record<string, string | undefined>, home: string = homedir()): string {
   return env.NPM_CONFIG_USERCONFIG || env.npm_config_userconfig || join(home, ".npmrc");
 }
 
-/** 파일이 없으면 null. */
+/** null if the file does not exist. */
 export async function readTextIfExists(path: string): Promise<string | null> {
   try {
     return await readFile(path, "utf8");
@@ -45,8 +45,8 @@ export async function readTextIfExists(path: string): Promise<string | null> {
 }
 
 /**
- * 같은 디렉터리의 임시 파일(0600)에 쓰고 rename으로 바꾼다. 중간에 실패해도 기존 파일은 그대로다.
- * 경로가 symlink면 실제 파일을 바꿔 링크를 유지한다.
+ * Writes a temp file (0600) in the same directory, then replaces the target with rename. A failure midway leaves the existing file unchanged.
+ * If the path is a symlink, the real file is updated and the link is kept.
  */
 export async function writeSecretFile(path: string, content: string): Promise<void> {
   let target = path;
@@ -58,7 +58,7 @@ export async function writeSecretFile(path: string, content: string): Promise<vo
   const temp = join(dirname(target), `.${basename(target)}.minpm-${randomBytes(6).toString("hex")}.tmp`);
   try {
     await writeFile(temp, content, { mode: 0o600, flag: "wx" });
-    // umask와 무관하게 0600으로 둔다.
+    // Force 0600 regardless of umask.
     await chmod(temp, 0o600);
     await rename(temp, target);
   } catch (error) {

@@ -15,7 +15,7 @@ describe("isValidSemVer", () => {
     "1.0.0-beta+exp.sha.5114f85",
     "1.0.0+0.build.1-rc.10000aaa-kk-0.1",
     "1.2.3-0A.is.legal",
-  ])("유효: %s", (v) => {
+  ])("valid: %s", (v) => {
     expect(isValidSemVer(v)).toBe(true);
   });
 
@@ -41,11 +41,11 @@ describe("isValidSemVer", () => {
     "1.0.0-alpha_beta",
     "1.0.x",
     "latest",
-  ])("무효: %j", (v) => {
+  ])("invalid: %j", (v) => {
     expect(isValidSemVer(v)).toBe(false);
   });
 
-  it("256자까지만 받는다", () => {
+  it("accepts at most 256 characters", () => {
     const base = "1.0.0-";
     expect(isValidSemVer(base + "a".repeat(256 - base.length))).toBe(true);
     expect(isValidSemVer(base + "a".repeat(257 - base.length))).toBe(false);

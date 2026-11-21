@@ -2,14 +2,14 @@ import { TOKEN_TTL_DAYS } from "./limits.ts";
 import type { Permission } from "./policy.ts";
 
 /**
- * 토큰 형식 `minpm_<id>_<secret>` (ADR-06 §2).
+ * Token format `minpm_<id>_<secret>` (ADR-06 §2).
  *
- * - id: base32 소문자 16자. 공개 식별자이며 D1 `tokens.public_id`로 한 번에 찾는다 (§6.1의 prefix 조회).
- * - secret: base62 43자(약 256비트). `HMAC-SHA256(TOKEN_PEPPER, secret)`의 hex를 `token_hash`와 시간 일정 비교한다.
- * - 두 부분 모두 `_`가 없는 알파벳이라 `_`로 나누면 항상 세 조각이다.
+ * - id: 16 lowercase base32 characters. A public identifier, looked up in one step via D1 `tokens.public_id` (the prefix lookup in §6.1).
+ * - secret: 43 base62 characters (about 256 bits). The hex of `HMAC-SHA256(TOKEN_PEPPER, secret)` is compared with `token_hash` in constant time.
+ * - Neither part contains `_`, so splitting on `_` always yields three pieces.
  *
- * 해시 계산은 Web Crypto만 쓴다. Worker(검증)와 CLI(발급)가 같은 코드를 쓴다.
- * 형식이 맞지 않거나 id가 없거나 해시가 다르면 모두 같은 401이다 (어느 단계인지 구분하지 않는다).
+ * Hashing uses only Web Crypto. The Worker (verification) and the CLI (issuance) share this code.
+ * A bad format, a missing id, and a hash mismatch are all the same 401 (the stage is not distinguished).
  */
 export const TOKEN_PREFIX = "minpm";
 
@@ -19,7 +19,7 @@ export interface ParsedToken {
 }
 
 export interface GeneratedToken {
-  /** 사용자에게 한 번만 보여 주는 원문. 저장·로그 금지. */
+  /** Plaintext shown to the user once. Do not store or log it. */
   token: string;
   publicId: string;
   tokenHash: string;
@@ -32,11 +32,11 @@ const BASE32_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
 const BASE62_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const ID_BYTES = 10;
 const SECRET_LENGTH = 43;
-/** 256 이상의 바이트는 버려 `% 62`의 치우침을 없앤다 (62 * 4 = 248). */
+/** Bytes of 256 or more are discarded so `% 62` is unbiased (62 * 4 = 248). */
 const REJECTION_LIMIT = 248;
 const MS_PER_DAY = 86_400_000;
 
-/** `minpm_<id>_<secret>` 파싱. 형식이 맞지 않으면 null. */
+/** Parses `minpm_<id>_<secret>`. Returns null when the format does not match. */
 export function parseToken(raw: string): ParsedToken | null {
   const match = TOKEN_PATTERN.exec(raw);
   if (match === null) {
@@ -45,7 +45,7 @@ export function parseToken(raw: string): ParsedToken | null {
   return { publicId: match[1] as string, secret: match[2] as string };
 }
 
-/** `Authorization: Bearer <token>` 헤더에서 토큰을 꺼낸다. 헤더가 없거나 형식이 틀리면 null. */
+/** Extracts the token from an `Authorization: Bearer <token>` header. Returns null when the header is missing or malformed. */
 export function parseBearerToken(authorization: string | null): ParsedToken | null {
   if (authorization === null || authorization === "") {
     return null;
@@ -57,7 +57,7 @@ export function parseBearerToken(authorization: string | null): ParsedToken | nu
   return parseToken(match[1] as string);
 }
 
-/** `HMAC-SHA256(pepper, secret)`의 소문자 hex. */
+/** Lowercase hex of `HMAC-SHA256(pepper, secret)`. */
 export async function hashTokenSecret(pepper: string, secret: string): Promise<string> {
   if (pepper === "") {
     throw new Error("TOKEN_PEPPER is empty");
@@ -74,7 +74,7 @@ export async function hashTokenSecret(pepper: string, secret: string): Promise<s
   return hex;
 }
 
-/** 길이가 다르면 false. 내용이 달라도 비교 시간이 일정하다. */
+/** False when the lengths differ. Comparison time stays constant even when the contents differ. */
 export function timingSafeEqualHex(a: string, b: string): boolean {
   if (a.length !== b.length) {
     return false;
@@ -86,7 +86,7 @@ export function timingSafeEqualHex(a: string, b: string): boolean {
   return diff === 0;
 }
 
-/** 바이트열을 패딩 없는 소문자 base32(RFC 4648)로 인코딩한다. */
+/** Encodes bytes as unpadded lowercase base32 (RFC 4648). */
 function base32Encode(bytes: Uint8Array): string {
   let out = "";
   let buffer = 0;
@@ -106,7 +106,7 @@ function base32Encode(bytes: Uint8Array): string {
   return out;
 }
 
-/** rejection sampling으로 치우침 없는 base62 문자열을 만든다. */
+/** Builds an unbiased base62 string by rejection sampling. */
 function randomBase62(length: number): string {
   let out = "";
   while (out.length < length) {
@@ -123,7 +123,7 @@ function randomBase62(length: number): string {
   return out;
 }
 
-/** 새 토큰 원문·id·해시를 만든다 (CSPRNG 사용). 저장은 호출자의 몫이다. */
+/** Builds a new token plaintext, id, and hash (uses a CSPRNG). Storage is the caller's job. */
 export async function generateToken(pepper: string): Promise<GeneratedToken> {
   const publicId = base32Encode(crypto.getRandomValues(new Uint8Array(ID_BYTES)));
   const secret = randomBase62(SECRET_LENGTH);
@@ -132,8 +132,8 @@ export async function generateToken(pepper: string): Promise<GeneratedToken> {
 }
 
 /**
- * 만료 시각을 정한다 (ADR-06 §4). requestedDays를 주지 않으면 권한별 기본값을 쓰고, 최댓값을 넘거나 0 이하면 오류 값을 돌려준다.
- * 수명 상한은 `TOKEN_TTL_DAYS`다.
+ * Decides the expiry (ADR-06 §4). When requestedDays is omitted, the per-permission default is used; above the maximum or at or below 0, an error value is returned.
+ * The lifetime ceiling is `TOKEN_TTL_DAYS`.
  */
 export function resolveTokenExpiry(
   permission: Permission,

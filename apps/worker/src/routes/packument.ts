@@ -16,14 +16,14 @@ export async function packument(ctx: RequestContext, pkg: PackageName): Promise<
   if (result === null) {
     return errorResponse(404, "not found");
   }
-  // 같은 URL이 Accept에 따라 다른 표현을 내므로 항상 Vary: Accept (§4.2).
+  // The same URL returns different representations by Accept, so always Vary: Accept (§4.2).
   if (ifNoneMatchHits(ctx.request.headers.get("if-none-match"), result.etag)) {
     return new Response(null, {
       status: 304,
       headers: { etag: result.etag, vary: "Accept", "cache-control": PRIVATE_NO_STORE },
     });
   }
-  // jsonResponse는 content-type을 application/json으로 고정하므로 축약 응답은 직접 만든다.
+  // jsonResponse pins content-type to application/json, so the abbreviated response is built directly.
   return new Response(JSON.stringify(result.document), {
     headers: {
       "content-type": format === "abbreviated" ? ABBREVIATED_PACKUMENT_MEDIA_TYPE : "application/json",
@@ -49,7 +49,7 @@ function negotiateFormat(request: Request): PackumentFormat {
   return accept.includes(ABBREVIATED_PACKUMENT_MEDIA_TYPE) ? "abbreviated" : "full";
 }
 
-/** `If-None-Match`가 etag와 약한 비교(RFC 9110 §13.1.2)로 일치하는지. 쉼표 목록과 `*`를 지원한다. */
+/** Whether `If-None-Match` matches etag by weak comparison (RFC 9110 §13.1.2). Supports comma lists and `*`. */
 export function ifNoneMatchHits(header: string | null, etag: string): boolean {
   if (header === null) {
     return false;

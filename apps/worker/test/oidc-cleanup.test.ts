@@ -9,8 +9,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("cron: 만료된 OIDC 교환 토큰 정리 (ADR-07 §9)", () => {
-  it("만료 후 보존 기간이 지난 oidc 토큰만 지운다", async () => {
+describe("cron: purge expired OIDC exchange tokens (ADR-07 §9)", () => {
+  it("deletes only oidc tokens past the retention period after expiry", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const now = new Date("2031-06-01T00:00:00.000Z");
     const store = new D1AuthStore(env.DB);
@@ -32,7 +32,7 @@ describe("cron: 만료된 OIDC 교환 토큰 정리 (ADR-07 §9)", () => {
     expect(await store.findTokenByPublicId(operator.publicId)).not.toBeNull();
   });
 
-  it("저장소 오류는 던지지 않고 로그만 남긴다", async () => {
+  it("logs a store error instead of throwing", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const broken = { ...env, DB: undefined } as unknown as Env;
     await expect(purgeExpiredOidcTokens(broken)).resolves.toBeUndefined();

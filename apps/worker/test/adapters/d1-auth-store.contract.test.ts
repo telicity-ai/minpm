@@ -27,11 +27,11 @@ async function revokedAt(publicId: string): Promise<number | null> {
   return row?.revoked_at ?? null;
 }
 
-describe("D1AuthStore (D1 고유)", () => {
+describe("D1AuthStore (D1-specific)", () => {
   const store = () => new D1AuthStore(env.DB);
 
-  it("주입 시도 문자열이 그대로 왕복하고 테이블이 살아 있다", async () => {
-    for (const text of [INJECTION, "''", "O'Brien", "한글 🚀 ü"]) {
+  it("an injection-attempt string round-trips as-is and the table is still there", async () => {
+    for (const text of [INJECTION, "''", "O'Brien", "quarterly release"]) {
       const record = sampleTokenRecord({
         label: text,
         subject: `${text}-${uniq()}`,
@@ -44,7 +44,7 @@ describe("D1AuthStore (D1 고유)", () => {
     expect(count?.n).toBeGreaterThan(0);
   });
 
-  it("빈 grants는 'listed'와 grant 없음으로 저장되고 그대로 왕복한다", async () => {
+  it("empty grants are stored as 'listed' with no grant rows and round-trip as-is", async () => {
     const record = sampleTokenRecord({ grants: { scopes: [], packages: [] } });
     await env.DB.exec(insertTokenSql(record));
     expect((await store().findTokenByPublicId(record.publicId))?.grants).toEqual({ scopes: [], packages: [] });
@@ -54,12 +54,12 @@ describe("D1AuthStore (D1 고유)", () => {
     expect(row?.package_access).toBe("listed");
   });
 
-  describe("token_hash는 소문자 hex 64자 문자열 그대로 보존된다", () => {
+  describe("token_hash is preserved as a 64-character lowercase hex string", () => {
     it.each([
-      ["숫자와 a-f가 섞인 실제 모양", "0123456789abcdef".repeat(4)],
-      ["f만 64자", "f".repeat(64)],
-      ["지수 표기 숫자처럼 보이는 문자열", `1e${"5".repeat(62)}`],
-      ["앞자리 0이 사라지면 안 되는 값", `${"0".repeat(63)}1`],
+      ["a realistic mix of digits and a-f", "0123456789abcdef".repeat(4)],
+      ["64 f characters", "f".repeat(64)],
+      ["a string that looks like scientific notation", `1e${"5".repeat(62)}`],
+      ["a value whose leading zeros must not disappear", `${"0".repeat(63)}1`],
     ])("%s", async (_name, tokenHash) => {
       const record = sampleTokenRecord({ tokenHash });
       await env.DB.exec(insertTokenSql(record));
@@ -78,7 +78,7 @@ describe("D1AuthStore (D1 고유)", () => {
     });
   });
 
-  it("revokeTokenSql: 미회수만 채우고, 회수된 것·다른 토큰은 건드리지 않는다", async () => {
+  it("revokeTokenSql: fills only unrevoked rows and does not touch revoked or other tokens", async () => {
     const target = sampleTokenRecord();
     const already = sampleTokenRecord({ revokedAt: new Date("2026-01-02T00:00:00.000Z") });
     const other = sampleTokenRecord();
@@ -93,7 +93,7 @@ describe("D1AuthStore (D1 고유)", () => {
     expect(await revokedAt(other.publicId)).toBeNull();
   });
 
-  it("revoke SQL을 prepare().all()로 실행하면 회수된 public_id 행만 돌아온다(이미 회수·없는 id는 0행)", async () => {
+  it("running revoke SQL with prepare().all() returns only the revoked public_id rows (already revoked or missing ids are 0 rows)", async () => {
     const target = sampleTokenRecord();
     const already = sampleTokenRecord({ revokedAt: new Date("2026-01-02T00:00:00.000Z") });
     const subject = `ret-${crypto.randomUUID()}`;
@@ -112,7 +112,7 @@ describe("D1AuthStore (D1 고유)", () => {
     expect(bySubject.results.map((r) => r.public_id).sort()).toEqual([a.publicId, b.publicId].sort());
   });
 
-  it("revoke SQL은 env.DB.exec로도 여전히 실행된다", async () => {
+  it("revoke SQL still runs through env.DB.exec", async () => {
     const t = sampleTokenRecord();
     await env.DB.exec(insertTokenSql(t));
     const now = new Date("2026-01-06T00:00:00.000Z");
@@ -120,7 +120,7 @@ describe("D1AuthStore (D1 고유)", () => {
     expect(await revokedAt(t.publicId)).toBe(now.getTime());
   });
 
-  it("revokeTokenSql: 주입 문자열 publicId는 다른 행을 회수하지 못한다", async () => {
+  it("revokeTokenSql: an injection-string publicId cannot revoke other rows", async () => {
     const victim = sampleTokenRecord();
     await env.DB.exec(insertTokenSql(victim));
     await env.DB.exec(revokeTokenSql(`x' OR '1'='1`, new Date("2026-01-05T00:00:00.000Z")));
@@ -128,7 +128,7 @@ describe("D1AuthStore (D1 고유)", () => {
     expect(await revokedAt(victim.publicId)).toBeNull();
   });
 
-  it("revokeTokensBySubjectSql: 같은 subject의 미회수만 회수한다", async () => {
+  it("revokeTokensBySubjectSql: revokes only unrevoked tokens of the same subject", async () => {
     const subject = `ops-${uniq()}@example.com`;
     const a = sampleTokenRecord({ subject });
     const b = sampleTokenRecord({ subject });
@@ -147,7 +147,7 @@ describe("D1AuthStore (D1 고유)", () => {
     expect(await revokedAt(noSubject.publicId)).toBeNull();
   });
 
-  it("listTokensSql: token_hash 없이 계약된 열만 돌려준다", async () => {
+  it("listTokensSql: returns only the contracted columns, without token_hash", async () => {
     await env.DB.exec(insertTokenSql(sampleTokenRecord()));
     const { results } = await env.DB.prepare(listTokensSql()).all<Record<string, unknown>>();
     expect(results.length).toBeGreaterThan(0);
@@ -168,7 +168,7 @@ describe("D1AuthStore (D1 고유)", () => {
     }
   });
 
-  it("purgeExpiredOidcTokens는 grant 행도 함께 지운다 (ON DELETE CASCADE)", async () => {
+  it("purgeExpiredOidcTokens also deletes grant rows (ON DELETE CASCADE)", async () => {
     const record = sampleTokenRecord({
       issuedVia: "oidc",
       grants: { scopes: [], packages: [`@acme/cascade-${uniq()}`] },
@@ -190,7 +190,7 @@ describe("D1AuthStore (D1 고유)", () => {
     expect(orphans?.n).toBe(0);
   });
 
-  it("insertToken은 토큰과 grant를 한 트랜잭션으로 쓴다: 토큰이 실패하면 grant도 남지 않는다", async () => {
+  it("insertToken writes the token and grants in one transaction: if the token fails, no grant is left", async () => {
     const record = sampleTokenRecord({ grants: { scopes: [], packages: [`@acme/tx-${uniq()}`] } });
     await store().insertToken(record);
     await expect(
@@ -199,7 +199,7 @@ describe("D1AuthStore (D1 고유)", () => {
     expect((await store().findTokenByPublicId(record.publicId))?.grants).toEqual(record.grants);
   });
 
-  it("useOidcJti는 그 시점에 만료된 jti를 지운다", async () => {
+  it("useOidcJti deletes jtis that are expired at that moment", async () => {
     const jti = `jti-${uniq()}`;
     const issuer = "https://token.actions.githubusercontent.com";
     const first = {
@@ -209,7 +209,7 @@ describe("D1AuthStore (D1 고유)", () => {
       usedAt: new Date("2026-01-01T00:00:00.000Z"),
     };
     expect(await store().useOidcJti(first)).toBe(true);
-    // 만료 뒤에 다른 jti를 쓰면 정리되고, 같은 값을 다시 쓸 수 있게 된다(그 JWT는 이미 만료라 교환까지 가지 못한다).
+    // Using another jti after expiry cleans it up, so the same value can be used again (that JWT is already expired, so it cannot reach exchange).
     expect(
       await store().useOidcJti({ ...first, jti: `jti-${uniq()}`, usedAt: new Date("2026-01-01T00:06:00.000Z") }),
     ).toBe(true);
@@ -219,7 +219,7 @@ describe("D1AuthStore (D1 고유)", () => {
     expect(row?.n).toBe(0);
   });
 
-  it("saveAuthCode는 그 시점에 만료된 code를 지우고 나머지는 남긴다", async () => {
+  it("saveAuthCode deletes codes expired at that moment and leaves the rest", async () => {
     const expired = sampleAuthCode({ expiresAt: new Date("2026-01-01T00:00:30.000Z") });
     const live = sampleAuthCode({ expiresAt: new Date("2026-01-01T00:02:00.000Z") });
     await store().saveAuthCode(expired);
@@ -231,7 +231,7 @@ describe("D1AuthStore (D1 고유)", () => {
     expect(await store().takeAuthCode(next.codeHash)).toEqual(next);
   });
 
-  it("auth_codes에는 code 원문이 아니라 해시만 있다 (permission CHECK 포함)", async () => {
+  it("auth_codes stores only the code hash, not the plaintext (including the permission CHECK)", async () => {
     const insert = (permission: string) =>
       env.DB.prepare(
         "INSERT INTO auth_codes (code_hash, code_challenge, redirect_uri, subject, permission, expires_at, created_at) VALUES (?1, 'c', 'r', 's', ?2, 1, 0)",
@@ -241,7 +241,7 @@ describe("D1AuthStore (D1 고유)", () => {
     await expect(insert("root")).rejects.toThrow();
   });
 
-  describe("깨진 행은 null이 아니라 오류 (fail-closed)", () => {
+  describe("a broken row is an error, not null (fail-closed)", () => {
     async function insertRaw(over: Partial<Record<string, unknown>>): Promise<string> {
       const publicId = sampleTokenRecord().publicId;
       const row = {
@@ -286,12 +286,12 @@ describe("D1AuthStore (D1 고유)", () => {
     }
 
     it.each([
-      ["expires_at이 정수가 아님", { expires_at: 1.5 }],
-      ["created_at이 문자열", { created_at: "yesterday" }],
-      ["revoked_at이 정수가 아님", { revoked_at: 2.5 }],
-      ["expires_at이 Date 범위 밖", { expires_at: 8.7e15 }],
-      ["created_at이 Date 범위 밖", { created_at: 8.7e15 }],
-      ["revoked_at이 Date 범위 밖", { revoked_at: 8.7e15 }],
+      ["expires_at is not an integer", { expires_at: 1.5 }],
+      ["created_at is a string", { created_at: "yesterday" }],
+      ["revoked_at is not an integer", { revoked_at: 2.5 }],
+      ["expires_at is outside the Date range", { expires_at: 8.7e15 }],
+      ["created_at is outside the Date range", { created_at: 8.7e15 }],
+      ["revoked_at is outside the Date range", { revoked_at: 8.7e15 }],
     ] as const)("%s", async (_name, over) => {
       const publicId = await insertRaw(over);
       const error = await errorOf(publicId);
@@ -305,12 +305,12 @@ describe("D1AuthStore (D1 고유)", () => {
       ["permission", { permission: "root" }],
       ["package_access", { package_access: "some" }],
       ["package_access NULL", { package_access: null }],
-    ])("%s가 유니온 밖이면 CHECK·NOT NULL 제약이 삽입을 막는다", async (_name, over) => {
-      // 스키마가 막으므로 어댑터까지 오는 경로는 없다. Worker와 CLI 두 쓰기 경로가 함께 기대는 제약이 살아 있음을 확인한다.
+    ])("%s outside the union is blocked by a CHECK or NOT NULL constraint", async (_name, over) => {
+      // The schema blocks it, so there is no path that reaches the adapter. Confirms the constraint both the Worker and CLI write paths rely on is still in force.
       await expect(insertRaw(over)).rejects.toThrow();
     });
 
-    it("grant의 kind가 유니온 밖이면 CHECK 제약이 막는다", async () => {
+    it("a grant kind outside the union is blocked by a CHECK constraint", async () => {
       const publicId = await insertRaw({ package_access: "listed" });
       await expect(
         env.DB.prepare(
@@ -322,7 +322,7 @@ describe("D1AuthStore (D1 고유)", () => {
       expect((await store().findTokenByPublicId(publicId))?.grants).toEqual({ scopes: [], packages: [] });
     });
 
-    it("없는 토큰을 가리키는 grant는 넣을 수 없다 (FOREIGN KEY)", async () => {
+    it("a grant pointing at a missing token cannot be inserted (FOREIGN KEY)", async () => {
       await expect(
         env.DB.prepare("INSERT INTO token_grants (token_id, kind, value) VALUES (987654321, 'scope', '@acme')").run(),
       ).rejects.toThrow(/FOREIGN KEY/);

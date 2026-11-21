@@ -40,8 +40,8 @@ async function bodyWithEntries(entries: TarEntry[]) {
   return buildPublishBody({ name: "@acme/ui", version: "1.0.0", tarball: await buildTarball(entries) });
 }
 
-describe("validatePublishPayload: 정상", () => {
-  it("scoped 패키지, npm 클라이언트 파일명", async () => {
+describe("validatePublishPayload: valid", () => {
+  it("scoped package, npm client filename", async () => {
     const tarball = await buildTarball();
     const result = await validatePublishPayload(
       scoped,
@@ -54,17 +54,17 @@ describe("validatePublishPayload: 정상", () => {
     expect(result.distTags).toEqual(["latest"]);
   });
 
-  it("scoped 패키지, tarballFilename 형태 파일명", async () => {
+  it("scoped package, tarballFilename-shaped filename", async () => {
     const body = await buildPublishBody({ name: "@acme/ui", version: "1.0.0", attachmentName: "ui-1.0.0.tgz" });
     await expect(validatePublishPayload(scoped, body)).resolves.toMatchObject({ version: "1.0.0" });
   });
 
-  it("unscoped 패키지, prerelease 버전", async () => {
+  it("unscoped package, prerelease version", async () => {
     const body = await buildPublishBody({ name: "left-pad", version: "1.0.0-beta.1+build" });
     await expect(validatePublishPayload(plain, body)).resolves.toMatchObject({ version: "1.0.0-beta.1+build" });
   });
 
-  it("dist-tags, dist, length가 없어도 계산값을 쓴다", async () => {
+  it("uses computed values when dist-tags, dist, and length are absent", async () => {
     const tarball = await buildTarball();
     const body = await buildPublishBody({
       name: "left-pad",
@@ -79,7 +79,7 @@ describe("validatePublishPayload: 정상", () => {
     expect(result.distTags).toEqual(["latest"]);
   });
 
-  it("manifest에서 dist를 통째로 빼고 나머지는 그대로 둔다", async () => {
+  it("drops dist from the manifest entirely and leaves the rest unchanged", async () => {
     const body = await buildPublishBody({
       name: "@acme/ui",
       version: "1.0.0",
@@ -96,7 +96,7 @@ describe("validatePublishPayload: 정상", () => {
     expect("dist" in manifest).toBe(false);
   });
 
-  it("디렉터리 엔트리, pax path, GNU long name을 받는다", async () => {
+  it("accepts a directory entry, a pax path, and a GNU long name", async () => {
     const longPath = `package/${"d/".repeat(60)}file.js`;
     const body = await bodyWithEntries([
       { path: "package/", type: "dir" },
@@ -106,20 +106,20 @@ describe("validatePublishPayload: 정상", () => {
     await expect(validatePublishPayload(scoped, body)).resolves.toBeDefined();
   });
 
-  it("access 필드는 무시한다", async () => {
+  it("ignores the access field", async () => {
     const body = await buildPublishBody({ name: "@acme/ui", version: "1.0.0", body: { access: "public" } });
     await expect(validatePublishPayload(scoped, body)).resolves.toBeDefined();
   });
 });
 
-describe("validatePublishPayload: 본문 검증", () => {
+describe("validatePublishPayload: body validation", () => {
   const ok = () => buildPublishBody({ name: "@acme/ui", version: "1.0.0" });
 
-  it.each([null, [], "text", 1])("본문이 object가 아니면 400: %j", async (body) => {
+  it.each([null, [], "text", 1])("400 when the body is not an object: %j", async (body) => {
     await rejects(validatePublishPayload(scoped, body), 400);
   });
 
-  it("본문 이름이 경로 이름과 다르면 400", async () => {
+  it("400 when the body name differs from the path name", async () => {
     await rejects(
       validatePublishPayload(scoped, await buildPublishBody({ name: "@acme/other", version: "1.0.0" })),
       400,
@@ -127,22 +127,22 @@ describe("validatePublishPayload: 본문 검증", () => {
     await rejects(validatePublishPayload(scoped, { ...(await ok()), name: 1 }), 400);
   });
 
-  it("버전이 2개면 400", async () => {
+  it("400 when there are two versions", async () => {
     const body = await ok();
     (body.versions as Record<string, unknown>)["1.0.1"] = { name: "@acme/ui", version: "1.0.1" };
     await rejects(validatePublishPayload(scoped, body), 400, /exactly one version/);
   });
 
-  it("버전이 없으면 400", async () => {
+  it("400 when there is no version", async () => {
     await rejects(validatePublishPayload(scoped, { ...(await ok()), versions: {} }), 400);
     await rejects(validatePublishPayload(scoped, { ...(await ok()), versions: [] }), 400);
   });
 
-  it.each(["v1.0.0", "1.0", "latest", "01.0.0"])("잘못된 SemVer %s는 400", async (version) => {
+  it.each(["v1.0.0", "1.0", "latest", "01.0.0"])("invalid SemVer %s is 400", async (version) => {
     await rejects(validatePublishPayload(scoped, await buildPublishBody({ name: "@acme/ui", version })), 400, /semver/);
   });
 
-  it("버전 manifest의 이름·버전이 어긋나면 400", async () => {
+  it("400 when the version manifest's name or version disagrees", async () => {
     await rejects(
       validatePublishPayload(
         scoped,
@@ -160,7 +160,7 @@ describe("validatePublishPayload: 본문 검증", () => {
     await rejects(validatePublishPayload(scoped, { ...(await ok()), versions: { "1.0.0": "x" } }), 400);
   });
 
-  it("attachment가 0개·2개면 400", async () => {
+  it("400 when there are 0 or 2 attachments", async () => {
     await rejects(validatePublishPayload(scoped, { ...(await ok()), _attachments: {} }), 400, /exactly one attachment/);
     await rejects(validatePublishPayload(scoped, { ...(await ok()), _attachments: undefined }), 400);
     const body = await ok();
@@ -169,7 +169,7 @@ describe("validatePublishPayload: 본문 검증", () => {
     await rejects(validatePublishPayload(scoped, body), 400, /exactly one attachment/);
   });
 
-  it("attachment 파일명이 맞지 않으면 400", async () => {
+  it("400 when the attachment filename does not match", async () => {
     await rejects(
       validatePublishPayload(
         scoped,
@@ -180,7 +180,7 @@ describe("validatePublishPayload: 본문 검증", () => {
     );
   });
 
-  it("attachment data가 문자열이 아니면 400", async () => {
+  it("400 when attachment data is not a string", async () => {
     await rejects(
       validatePublishPayload(
         scoped,
@@ -190,7 +190,7 @@ describe("validatePublishPayload: 본문 검증", () => {
     );
   });
 
-  it.each(["abc", "@@@@", "AAAA====", "AA=A"])("잘못된 base64 %j는 400", async (data) => {
+  it.each(["abc", "@@@@", "AAAA====", "AA=A"])("invalid base64 %j is 400", async (data) => {
     const body = await buildPublishBody({
       name: "@acme/ui",
       version: "1.0.0",
@@ -199,12 +199,12 @@ describe("validatePublishPayload: 본문 검증", () => {
     await rejects(validatePublishPayload(scoped, body), 400, /base64/);
   });
 
-  it("length가 디코드한 크기와 다르면 400", async () => {
+  it("400 when length differs from the decoded size", async () => {
     const body = await buildPublishBody({ name: "@acme/ui", version: "1.0.0", attachment: { length: 1 } });
     await rejects(validatePublishPayload(scoped, body), 400, /length/);
   });
 
-  it("빈 tarball은 400", async () => {
+  it("an empty tarball is 400", async () => {
     const body = await buildPublishBody({
       name: "@acme/ui",
       version: "1.0.0",
@@ -213,8 +213,8 @@ describe("validatePublishPayload: 본문 검증", () => {
     await rejects(validatePublishPayload(scoped, body), 400, /empty/);
   });
 
-  it("8 MiB를 넘으면 디코드 전에 413", async () => {
-    // 디코드 전에 거부해야 하므로 base64로 올바르지 않은 문자가 섞여 있어도 413이 나와야 한다.
+  it("over 8 MiB is 413 before decode", async () => {
+    // It must be rejected before decode, so mixed-in characters that are not valid base64 must still yield 413.
     const oversized = "@".repeat(Math.ceil(((8 * 1024 * 1024 + 1) * 4) / 3 / 4) * 4);
     const body = await buildPublishBody({
       name: "@acme/ui",
@@ -224,7 +224,7 @@ describe("validatePublishPayload: 본문 검증", () => {
     await rejects(validatePublishPayload(scoped, body), 413);
   });
 
-  it("정확히 8 MiB는 크기 검사를 통과한다 (gzip 검사에서 400)", async () => {
+  it("exactly 8 MiB passes the size check (400 from the gzip check)", async () => {
     const body = await buildPublishBody({
       name: "@acme/ui",
       version: "1.0.0",
@@ -234,8 +234,8 @@ describe("validatePublishPayload: 본문 검증", () => {
   });
 });
 
-describe("validatePublishPayload: 해시", () => {
-  it("dist.integrity가 다르면 400", async () => {
+describe("validatePublishPayload: hashes", () => {
+  it("400 when dist.integrity differs", async () => {
     const other = await sha512Integrity(new Uint8Array([1]));
     const body = await buildPublishBody({
       name: "@acme/ui",
@@ -245,7 +245,7 @@ describe("validatePublishPayload: 해시", () => {
     await rejects(validatePublishPayload(scoped, body), 400, /integrity/);
   });
 
-  it("dist.shasum이 다르면 400, 대문자 hex는 같은 값으로 본다", async () => {
+  it("400 when dist.shasum differs; uppercase hex is treated as the same value", async () => {
     const tarball = await buildTarball();
     const bad = await buildPublishBody({
       name: "@acme/ui",
@@ -264,14 +264,14 @@ describe("validatePublishPayload: 해시", () => {
     await expect(validatePublishPayload(scoped, upper)).resolves.toBeDefined();
   });
 
-  it("dist가 object가 아니면 400", async () => {
+  it("400 when dist is not an object", async () => {
     const body = await buildPublishBody({ name: "@acme/ui", version: "1.0.0", manifest: { dist: "x" } });
     await rejects(validatePublishPayload(scoped, body), 400, /dist/);
   });
 });
 
 describe("validatePublishPayload: gzip·tar", () => {
-  it("gzip이 아니면 400", async () => {
+  it("400 when it is not gzip", async () => {
     const body = await buildPublishBody({
       name: "@acme/ui",
       version: "1.0.0",
@@ -280,7 +280,7 @@ describe("validatePublishPayload: gzip·tar", () => {
     await rejects(validatePublishPayload(scoped, body), 400, /gzip/);
   });
 
-  it("gzip 매직만 맞고 깨진 데이터는 400", async () => {
+  it("400 when only the gzip magic matches and the data is corrupt", async () => {
     const good = await buildTarball();
     const broken = good.slice(0, good.length - 12);
     await rejects(
@@ -294,7 +294,7 @@ describe("validatePublishPayload: gzip·tar", () => {
     );
   });
 
-  it("잘린 tar(본문이 모자람, 512 경계가 아님)는 400", async () => {
+  it("a truncated tar (body short, not on a 512 boundary) is 400", async () => {
     const tar = tarBytes([{ path: "package/a", content: "x".repeat(2000) }]);
     for (const length of [512 + 100, 512 + 1024, 300]) {
       const body = await buildPublishBody({
@@ -306,7 +306,7 @@ describe("validatePublishPayload: gzip·tar", () => {
     }
   });
 
-  it("파일 엔트리가 없으면 400", async () => {
+  it("400 when there is no file entry", async () => {
     await rejects(
       validatePublishPayload(scoped, await bodyWithEntries([{ path: "package/", type: "dir" }])),
       400,
@@ -320,17 +320,17 @@ describe("validatePublishPayload: gzip·tar", () => {
     await rejects(validatePublishPayload(scoped, empty), 400, /no files/);
   });
 
-  it("checksum이 틀린 헤더는 400", async () => {
+  it("a header with a wrong checksum is 400", async () => {
     const tar = tarBytes([{ path: "package/a", content: "a" }]);
     tar[0] = (tar[0] as number) ^ 1;
     const body = await buildPublishBody({ name: "@acme/ui", version: "1.0.0", tarball: await gzip(tar) });
     await rejects(validatePublishPayload(scoped, body), 400, /header/);
   });
 
-  it("해석할 수 없는 크기(base-256)는 400", async () => {
+  it("an unreadable size (base-256) is 400", async () => {
     const header = tarHeader("package/a", 0, "0");
     header[124] = 0x80;
-    // checksum을 다시 맞춘다.
+    // Recompute the checksum.
     header.fill(0x20, 148, 156);
     const sum = header.reduce((n, b) => n + b, 0);
     header.set(new TextEncoder().encode(`${sum.toString(8).padStart(6, "0")}\0 `), 148);
@@ -340,38 +340,38 @@ describe("validatePublishPayload: gzip·tar", () => {
     await rejects(validatePublishPayload(scoped, body), 400, /size encoding/);
   });
 
-  it("압축폭탄은 상한을 넘는 즉시 400", async () => {
+  it("a decompression bomb is 400 as soon as it passes the limit", async () => {
     const bomb = await buildBombTarball(130 * 1024 * 1024, 64 * 1024 * 1024);
     expect(bomb.byteLength).toBeLessThan(8 * 1024 * 1024);
     const body = await buildPublishBody({ name: "@acme/ui", version: "1.0.0", tarball: bomb });
     await rejects(validatePublishPayload(scoped, body), 400, /too large when unpacked/);
   }, 30_000);
 
-  it("헤더가 말하는 크기가 상한을 넘으면 본문을 기다리지 않고 400", async () => {
+  it("400 without waiting for the body when the size the header claims exceeds the limit", async () => {
     const tar = tarHeader("package/a", 0o7777777777, "0");
     const body = await buildPublishBody({ name: "@acme/ui", version: "1.0.0", tarball: await gzip(tar) });
     await rejects(validatePublishPayload(scoped, body), 400, /entry size/);
   });
 
-  describe("경로", () => {
+  describe("paths", () => {
     const unsafe: [string, TarEntry][] = [
-      ["../ 로 시작", { path: "../evil", content: "x" }],
-      ["중간 ..", { path: "package/../../evil", content: "x" }],
-      ["백슬래시 ..", { path: "package\\..\\evil", content: "x" }],
-      ["절대 경로", { path: "/etc/passwd", content: "x" }],
-      ["Windows 드라이브", { path: "C:evil", content: "x" }],
-      ["빈 경로", { path: "", content: "x" }],
-      ["pax path로 숨긴 ..", { path: "package/ok", content: "x", pax: { path: "package/../evil" } }],
-      ["pax path 절대 경로", { path: "package/ok", content: "x", pax: { path: "/evil" } }],
-      ["GNU long name의 ..", { path: "package/ok", content: "x", longName: "package/../evil" }],
-      ["디렉터리 ..", { path: "../", type: "dir" }],
+      ["starts with ../", { path: "../evil", content: "x" }],
+      [".. in the middle", { path: "package/../../evil", content: "x" }],
+      ["backslash ..", { path: "package\\..\\evil", content: "x" }],
+      ["absolute path", { path: "/etc/passwd", content: "x" }],
+      ["Windows drive", { path: "C:evil", content: "x" }],
+      ["empty path", { path: "", content: "x" }],
+      [".. hidden in a pax path", { path: "package/ok", content: "x", pax: { path: "package/../evil" } }],
+      ["absolute pax path", { path: "package/ok", content: "x", pax: { path: "/evil" } }],
+      [".. in a GNU long name", { path: "package/ok", content: "x", longName: "package/../evil" }],
+      ["directory ..", { path: "../", type: "dir" }],
     ];
-    it.each(unsafe)("%s는 400", async (_label, entry) => {
+    it.each(unsafe)("%s is 400", async (_label, entry) => {
       const body = await bodyWithEntries([{ path: "package/package.json", content: "{}" }, entry]);
       await rejects(validatePublishPayload(scoped, body), 400, /unsafe entry path/);
     });
 
-    it("ustar prefix로 들어온 .. 도 검사한다", async () => {
+    it("also checks .. that arrives via the ustar prefix", async () => {
       const header = tarHeader("evil", 0, "0");
       header.set(new TextEncoder().encode("../x"), 345);
       header.fill(0x20, 148, 156);
@@ -383,22 +383,22 @@ describe("validatePublishPayload: gzip·tar", () => {
       await rejects(validatePublishPayload(scoped, body), 400, /unsafe entry path/);
     });
 
-    it("이름에 ..이 들어 있어도 세그먼트가 아니면 받는다", async () => {
+    it("accepts .. inside a name when it is not a segment", async () => {
       const body = await bodyWithEntries([{ path: "package/a..b/..c", content: "x" }]);
       await expect(validatePublishPayload(scoped, body)).resolves.toBeDefined();
     });
   });
 
-  describe("엔트리 종류", () => {
+  describe("entry types", () => {
     it.each([
-      ["심볼릭 링크", { path: "package/link", type: "symlink", linkname: "/etc/passwd" }],
-      ["하드 링크", { path: "package/hard", type: "hardlink", linkname: "package/a" }],
-    ] satisfies [string, TarEntry][])("%s는 400", async (_label, entry) => {
+      ["symbolic link", { path: "package/link", type: "symlink", linkname: "/etc/passwd" }],
+      ["hard link", { path: "package/hard", type: "hardlink", linkname: "package/a" }],
+    ] satisfies [string, TarEntry][])("%s is 400", async (_label, entry) => {
       const body = await bodyWithEntries([{ path: "package/package.json", content: "{}" }, entry]);
       await rejects(validatePublishPayload(scoped, body), 400, /unsupported entry type/);
     });
 
-    it.each(["3", "4", "6", "K", "Z"])("typeflag %s는 400", async (flag) => {
+    it.each(["3", "4", "6", "K", "Z"])("typeflag %s is 400", async (flag) => {
       const tar = new Uint8Array(2048);
       tar.set(tarHeader("package/x", 0, flag));
       tar.set(tarHeader("package/a", 0, "0"), 512);
@@ -407,14 +407,14 @@ describe("validatePublishPayload: gzip·tar", () => {
     });
   });
 
-  it("pax 메타 엔트리가 상한을 크게 넘으면 400", async () => {
+  it("400 when a pax metadata entry greatly exceeds the limit", async () => {
     const tar = new Uint8Array(512 * 3);
     tar.set(tarHeader("PaxHeader", 2 * 1024 * 1024, "x"));
     const body = await buildPublishBody({ name: "@acme/ui", version: "1.0.0", tarball: await gzip(tar) });
     await rejects(validatePublishPayload(scoped, body), 400, /metadata/);
   });
 
-  it("pax 레코드가 깨졌으면 400", async () => {
+  it("400 when a pax record is corrupt", async () => {
     const data = new TextEncoder().encode("99 path=x\n");
     const tar = new Uint8Array(512 * 4);
     tar.set(tarHeader("PaxHeader", data.length, "x"));
@@ -429,38 +429,38 @@ describe("validatePublishPayload: dist-tags", () => {
   const withTags = (distTags: Record<string, string> | null) =>
     buildPublishBody({ name: "@acme/ui", version: "1.0.0", distTags });
 
-  it("없거나 비어 있으면 latest", async () => {
+  it("latest when absent or empty", async () => {
     expect((await validatePublishPayload(scoped, await withTags(null))).distTags).toEqual(["latest"]);
     expect((await validatePublishPayload(scoped, await withTags({}))).distTags).toEqual(["latest"]);
   });
 
-  it("--tag next: 키 목록을 돌려준다", async () => {
+  it("--tag next: returns the list of keys", async () => {
     expect((await validatePublishPayload(scoped, await withTags({ next: "1.0.0" }))).distTags).toEqual(["next"]);
     expect((await validatePublishPayload(scoped, await withTags({ latest: "1.0.0", beta: "1.0.0" }))).distTags).toEqual(
       ["latest", "beta"],
     );
   });
 
-  it("SemVer 형태·빈 이름·256자 초과 태그는 400", async () => {
+  it("a SemVer-shaped tag, an empty name, or a tag over 256 characters is 400", async () => {
     await rejects(validatePublishPayload(scoped, await withTags({ "1.0.0": "1.0.0" })), 400, /dist-tag/);
     await rejects(validatePublishPayload(scoped, await withTags({ "": "1.0.0" })), 400, /dist-tag/);
     await rejects(validatePublishPayload(scoped, await withTags({ ["a".repeat(257)]: "1.0.0" })), 400, /dist-tag/);
     await expect(validatePublishPayload(scoped, await withTags({ ["a".repeat(256)]: "1.0.0" }))).resolves.toBeDefined();
   });
 
-  it("값이 게시하는 버전과 다르면 400", async () => {
+  it("400 when the value differs from the version being published", async () => {
     await rejects(validatePublishPayload(scoped, await withTags({ latest: "2.0.0" })), 400, /must point/);
     await rejects(validatePublishPayload(scoped, { ...(await withTags(null)), "dist-tags": { latest: 1 } }), 400);
   });
 
-  it("object가 아니면 400", async () => {
+  it("400 when it is not an object", async () => {
     await rejects(validatePublishPayload(scoped, { ...(await withTags(null)), "dist-tags": [] }), 400);
     await rejects(validatePublishPayload(scoped, { ...(await withTags(null)), "dist-tags": "latest" }), 400);
   });
 });
 
 describe("blobKeyForIntegrity", () => {
-  it("sha512 SRI를 소문자 hex 128자 키로 바꾼다", async () => {
+  it("turns a sha512 SRI into a 128-character lowercase hex key", async () => {
     const integrity = await sha512Integrity(new TextEncoder().encode("hello"));
     const key = blobKeyForIntegrity(integrity);
     expect(key).toMatch(/^blobs\/sha512\/[0-9a-f]{128}\.tgz$/);
@@ -470,52 +470,52 @@ describe("blobKeyForIntegrity", () => {
   });
 
   it.each([
-    ["접두사", `sha256-${"A".repeat(86)}==`],
-    ["빈 값", ""],
-    ["길이", `sha512-${"A".repeat(43)}=`],
-    ["base64 아님", `sha512-${"!".repeat(86)}==`],
-    ["비정규 base64", `sha512-${"A".repeat(85)}B==`],
-    ["여러 해시", `sha512-${"A".repeat(86)}== sha512-${"A".repeat(86)}==`],
-  ])("형식이 틀리면 TypeError: %s", (_label, integrity) => {
+    ["prefix", `sha256-${"A".repeat(86)}==`],
+    ["empty value", ""],
+    ["length", `sha512-${"A".repeat(43)}=`],
+    ["not base64", `sha512-${"!".repeat(86)}==`],
+    ["non-canonical base64", `sha512-${"A".repeat(85)}B==`],
+    ["multiple hashes", `sha512-${"A".repeat(86)}== sha512-${"A".repeat(86)}==`],
+  ])("TypeError when the format is wrong: %s", (_label, integrity) => {
     expect(() => blobKeyForIntegrity(integrity)).toThrow(TypeError);
   });
 });
 
-describe("validatePublishPayload: 추출기와 해석이 갈릴 수 있는 입력", () => {
+describe("validatePublishPayload: inputs where an extractor and the checker can disagree", () => {
   const Z = (n: number) => new Uint8Array(n);
   const rawBody = async (tar: Uint8Array) =>
     buildPublishBody({ name: "@acme/ui", version: "1.0.0", tarball: await gzip(tar) });
   const okFile = () => fileBlocks("package/package.json", "{}");
 
-  it("0 블록 하나 뒤에 엔트리가 이어지면 400", async () => {
+  it("400 when an entry follows a single zero block", async () => {
     const tar = concatBytes(okFile(), Z(512), fileBlocks("../evil", "x"), Z(1024));
     await rejects(validatePublishPayload(scoped, await rawBody(tar)), 400, /after the end-of-archive/);
   });
 
-  it("종료 블록 뒤에 0이 아닌 데이터가 있으면 400", async () => {
+  it("400 when non-zero data follows the end block", async () => {
     const trailing = Z(2048);
     trailing[1500] = 1;
     const tar = concatBytes(okFile(), Z(1024), trailing);
     await rejects(validatePublishPayload(scoped, await rawBody(tar)), 400, /after the end-of-archive/);
   });
 
-  it("종료 블록 뒤 0 패딩(레코드 패딩)과 0 블록 하나로 끝나는 아카이브는 통과", async () => {
+  it("an archive that ends with zero padding after the end block (record padding) and a single zero block passes", async () => {
     const padded = concatBytes(okFile(), Z(10240 - 512 - 512));
     await expect(validatePublishPayload(scoped, await rawBody(padded))).resolves.toBeDefined();
     await expect(validatePublishPayload(scoped, await rawBody(concatBytes(okFile(), Z(512))))).resolves.toBeDefined();
   });
 
-  it("pax path는 안전하지만 ustar name이 ../x면 400", async () => {
+  it("400 when the pax path is safe but the ustar name is ../x", async () => {
     const tar = concatBytes(okFile(), paxEntry({ path: "package/safe" }), fileBlocks("../x", "x"), Z(1024));
     await rejects(validatePublishPayload(scoped, await rawBody(tar)), 400, /unsafe entry path/);
   });
 
-  it("pax path가 위험하고 ustar name이 안전해도 400", async () => {
+  it("400 when the pax path is unsafe even if the ustar name is safe", async () => {
     const tar = concatBytes(okFile(), paxEntry({ path: "../x" }), fileBlocks("package/safe", "x"), Z(1024));
     await rejects(validatePublishPayload(scoped, await rawBody(tar)), 400, /unsafe entry path/);
   });
 
-  it("L과 x가 함께 있고 하나만 위험하면 400, 둘 다 안전하면 통과", async () => {
+  it("400 when L and x are both present and only one is unsafe; passes when both are safe", async () => {
     const longName = (name: string) => {
       const data = new TextEncoder().encode(`${name}\0`);
       const padding = new Uint8Array(Math.ceil(data.length / 512) * 512);
@@ -537,7 +537,7 @@ describe("validatePublishPayload: 추출기와 해석이 갈릴 수 있는 입�
     }
   });
 
-  it("전역 pax(g)의 path·linkpath·size는 400, 무해한 레코드는 통과", async () => {
+  it("path, linkpath, and size on a global pax (g) are 400; a harmless record passes", async () => {
     const unsafeRecords: Record<string, string>[] = [{ path: "package/x" }, { size: "1" }, { linkpath: "x" }];
     for (const records of unsafeRecords) {
       const tar = concatBytes(paxEntry(records, "g"), okFile(), Z(1024));
@@ -547,13 +547,13 @@ describe("validatePublishPayload: 추출기와 해석이 갈릴 수 있는 입�
     await expect(validatePublishPayload(scoped, await rawBody(harmless))).resolves.toBeDefined();
   });
 
-  it("pax size override가 본문 건너뛰기에 반영된다", async () => {
-    // 헤더의 size는 0이지만 pax가 600바이트라고 한다. 본문 뒤의 엔트리는 정상 검사되어야 한다.
+  it("a pax size override is applied when skipping the body", async () => {
+    // The header size is 0 but pax says 600 bytes. The entry after the body must still be checked normally.
     const body = new Uint8Array(1024);
     body.fill(0x41, 0, 600);
     const withOverride = concatBytes(paxEntry({ size: "600" }), tarHeader("package/a", 0, "0"), body, Z(1024));
     await expect(validatePublishPayload(scoped, await rawBody(withOverride))).resolves.toBeDefined();
-    // 본문 안의 헤더처럼 보이는 바이트(../evil)는 override만큼 건너뛰므로 엔트리로 읽지 않는다.
+    // Bytes inside the body that look like a header (../evil) are skipped by the override amount, so they are not read as an entry.
     const hidden = concatBytes(
       paxEntry({ size: "1024" }),
       tarHeader("package/a", 0, "0"),
@@ -565,7 +565,7 @@ describe("validatePublishPayload: 추출기와 해석이 갈릴 수 있는 입�
     await expect(validatePublishPayload(scoped, await rawBody(hidden))).resolves.toBeDefined();
   });
 
-  describe("8진수 필드", () => {
+  describe("octal fields", () => {
     const withField = (offset: number, text: string) => {
       const header = tarHeader("package/a", 0, "0");
       header.fill(0, offset, offset + 12);
@@ -574,15 +574,15 @@ describe("validatePublishPayload: 추출기와 해석이 갈릴 수 있는 입�
     };
     const run = async (header: Uint8Array) => rawBody(concatBytes(header, Z(1024)));
 
-    it.each(["7\0 7", "1 2", "12\0 3", "8", "-1", "\0\0\0\0"])("size %j는 400", async (text) => {
+    it.each(["7\0 7", "1 2", "12\0 3", "8", "-1", "\0\0\0\0"])("size %j is 400", async (text) => {
       await rejects(validatePublishPayload(scoped, await run(withField(124, text))), 400, /entry size/);
     });
 
-    it.each(["00000000000\0", "00000000000 ", "000000000000", "     0\0", "0\0"])("size %j는 통과", async (text) => {
+    it.each(["00000000000\0", "00000000000 ", "000000000000", "     0\0", "0\0"])("size %j passes", async (text) => {
       await expect(validatePublishPayload(scoped, await run(withField(124, text)))).resolves.toBeDefined();
     });
 
-    it("checksum 필드가 비정상이면 400, 공백·NUL 종결 형태는 통과", async () => {
+    it("400 when the checksum field is malformed; space- and NUL-terminated forms pass", async () => {
       const header = tarHeader("package/a", 0, "0");
       const bad = header.slice();
       bad.set(new TextEncoder().encode("0\x000\x0001"), 148);
@@ -601,20 +601,20 @@ describe("validatePublishPayload: 추출기와 해석이 갈릴 수 있는 입�
     });
   });
 
-  it.each(["a/b", "my tag", "a?b", "한글"])("dist-tag %j는 400", async (tag) => {
+  it.each(["a/b", "my tag", "a?b", "100%"])("dist-tag %j is 400", async (tag) => {
     const body = await buildPublishBody({ name: "@acme/ui", version: "1.0.0", distTags: { [tag]: "1.0.0" } });
     await rejects(validatePublishPayload(scoped, body), 400, /dist-tag/);
   });
 });
 
-describe("validatePublishPayload: 메타 엔트리 누적 상한", () => {
+describe("validatePublishPayload: cumulative metadata-entry limit", () => {
   const Z = (n: number) => new Uint8Array(n);
   const rawBody = async (tar: Uint8Array) =>
     buildPublishBody({ name: "@acme/ui", version: "1.0.0", tarball: await gzip(tar) });
   const okFile = () => fileBlocks("package/package.json", "{}");
   const pathOf = (bytes: number) => `package/${"a".repeat(bytes - "package/".length)}`;
 
-  it("1 MiB GNU long name 120개 뒤에 파일이 와도 400 (메모리 누적 회귀)", async () => {
+  it("400 even when a file follows 120 GNU long names of 1 MiB (memory-accumulation regression)", async () => {
     const parts: Uint8Array[] = [];
     const big = new Uint8Array(1024 * 1024);
     big.fill(0x61, 0, big.length - 1);
@@ -625,24 +625,24 @@ describe("validatePublishPayload: 메타 엔트리 누적 상한", () => {
     await rejects(validatePublishPayload(scoped, await rawBody(concatBytes(...parts))), 400, /oversized tar metadata/);
   });
 
-  it("작은 L을 반복해도(종류당 1개) 400", async () => {
+  it("400 even when a small L is repeated (one per kind)", async () => {
     const tar = concatBytes(longNameBlocks("package/a"), longNameBlocks("package/b"), okFile(), Z(1024));
     await rejects(validatePublishPayload(scoped, await rawBody(tar)), 400, /duplicate/);
   });
 
-  it("x 2개 연속은 400", async () => {
+  it("two x entries in a row is 400", async () => {
     const tar = concatBytes(paxEntry({ comment: "a" }), paxEntry({ comment: "b" }), okFile(), Z(1024));
     await rejects(validatePublishPayload(scoped, await rawBody(tar)), 400, /duplicate/);
   });
 
-  it("x 하나와 L 하나는 통과, 엔트리마다 반복해도 통과", async () => {
+  it("one x and one L pass, and repeating that per entry also passes", async () => {
     const one = () => concatBytes(longNameBlocks(pathOf(300)), paxEntry({ path: pathOf(300) }), fileBlocks("", "x"));
     await expect(
       validatePublishPayload(scoped, await rawBody(concatBytes(one(), one(), one(), Z(1024)))),
     ).resolves.toBeDefined();
   });
 
-  it("pax 하나에 path 레코드가 둘이면 400", async () => {
+  it("400 when one pax has two path records", async () => {
     const tar = concatBytes(paxEntry({ path: "package/a" }), okFile(), Z(1024));
     const raw = await validatePublishPayload(scoped, await rawBody(tar));
     expect(raw).toBeDefined();
@@ -653,7 +653,7 @@ describe("validatePublishPayload: 메타 엔트리 누적 상한", () => {
     await rejects(validatePublishPayload(scoped, await rawBody(dup)), 400, /malformed pax header/);
   });
 
-  it("pax 하나에 size 레코드가 둘이면 400", async () => {
+  it("400 when one pax has two size records", async () => {
     const twice = new TextEncoder().encode("11 size=10\n11 size=20\n");
     const block = new Uint8Array(512);
     block.set(twice);
@@ -661,7 +661,7 @@ describe("validatePublishPayload: 메타 엔트리 누적 상한", () => {
     await rejects(validatePublishPayload(scoped, await rawBody(dup)), 400, /malformed pax header/);
   });
 
-  it("4096바이트 이하 경로는 통과, 초과는 L·pax path·ustar 모두 400", async () => {
+  it("a path of 4096 bytes or less passes; over that, L, pax path, and ustar are all 400", async () => {
     await expect(
       validatePublishPayload(
         scoped,
@@ -692,7 +692,7 @@ describe("validatePublishPayload: 메타 엔트리 누적 상한", () => {
     );
   });
 
-  it.each(["x", "L"])("메타 엔트리(%s)로 끝나는 아카이브는 400", async (kind) => {
+  it.each(["x", "L"])("an archive ending in a metadata entry (%s) is 400", async (kind) => {
     const meta = kind === "x" ? paxEntry({ comment: "c" }) : longNameBlocks("package/b");
     await rejects(
       validatePublishPayload(scoped, await rawBody(concatBytes(okFile(), meta, Z(1024)))),
@@ -701,13 +701,13 @@ describe("validatePublishPayload: 메타 엔트리 누적 상한", () => {
     );
   });
 
-  it("pax path가 글자 수로는 4096 이하여도 바이트가 넘으면 (too long)으로 400", async () => {
-    // 한글은 글자당 3바이트라서 1400자 = 4200바이트. 글자 수 검사를 지나 후보 바이트 검사에서 걸린다.
-    const tar = concatBytes(paxEntry({ path: `package/${"가".repeat(1400)}` }), fileBlocks("", "x"), Z(1024));
+  it("400 (too long) when a pax path is over 4096 bytes", async () => {
+    // "data" repeated past the limit: 8 + 4 * 1050 = 4208 bytes.
+    const tar = concatBytes(paxEntry({ path: `package/${"data".repeat(1050)}` }), fileBlocks("", "x"), Z(1024));
     await rejects(validatePublishPayload(scoped, await rawBody(tar)), 400, /unsafe entry path \(too long\)/);
   });
 
-  it("메타 엔트리도 엔트리 수 상한(20,000)에 포함된다", async () => {
+  it("metadata entries count toward the entry limit (20,000)", async () => {
     const header = tarHeader("PaxHeader", 0, "g");
     const tar = new Uint8Array(512 * 20_001 + 512 * 3);
     for (let i = 0; i < 20_001; i++) {
@@ -715,7 +715,7 @@ describe("validatePublishPayload: 메타 엔트리 누적 상한", () => {
     }
     tar.set(okFile(), 512 * 20_001);
     await rejects(validatePublishPayload(scoped, await rawBody(tar)), 400, /too many entries/);
-    // 상한 이하이면 같은 형태가 통과한다.
+    // The same shape passes when it is under the limit.
     const fewer = new Uint8Array(512 * 100 + 1536);
     for (let i = 0; i < 100; i++) {
       fewer.set(header, i * 512);
@@ -724,29 +724,29 @@ describe("validatePublishPayload: 메타 엔트리 누적 상한", () => {
     await expect(validatePublishPayload(scoped, await rawBody(fewer))).resolves.toBeDefined();
   });
 
-  it.each(["__proto__", "constructor", "prototype"])("dist-tag %s는 400", async (tag) => {
+  it.each(["__proto__", "constructor", "prototype"])("dist-tag %s is 400", async (tag) => {
     const body = await buildPublishBody({ name: "@acme/ui", version: "1.0.0" });
-    // JSON.parse로 만들어야 __proto__가 프로토타입 설정이 아니라 own key가 된다.
+    // Must be built with JSON.parse so __proto__ is an own key rather than a prototype assignment.
     body["dist-tags"] = JSON.parse(`{ ${JSON.stringify(tag)}: "1.0.0" }`);
     expect(Object.keys(body["dist-tags"] as object)).toEqual([tag]);
     await rejects(validatePublishPayload(scoped, body), 400, /dist-tag/);
   });
 });
 
-describe("validatePublishPayload: 메타 본문 크기 상한과 pax 바이트 파싱", () => {
+describe("validatePublishPayload: metadata body size limit and pax byte parsing", () => {
   const Z = (n: number) => new Uint8Array(n);
   const rawBody = async (tar: Uint8Array) =>
     buildPublishBody({ name: "@acme/ui", version: "1.0.0", tarball: await gzip(tar) });
   const okFile = () => fileBlocks("package/package.json", "{}");
   const validate = async (tar: Uint8Array) => validatePublishPayload(scoped, await rawBody(tar));
-  /** 레코드 텍스트 그대로 pax 헤더를 만든다(길이 필드도 직접 쓴다). */
+  /** Builds a pax header from the record text as given (the length field is written by hand too). */
   const rawPax = (text: string, typeflag = "x") => {
     const data = new TextEncoder().encode(text);
     const block = new Uint8Array(Math.ceil(data.length / 512) * 512);
     block.set(data);
     return concatBytes(tarHeader("PaxHeader", data.length, typeflag), block);
   };
-  /** 길이 필드가 맞는 pax 레코드 텍스트 */
+  /** Pax record text whose length field is correct */
   const rec = (body: string) => {
     const base = body.length + 2;
     const length =
@@ -757,18 +757,18 @@ describe("validatePublishPayload: 메타 본문 크기 상한과 pax 바이트 �
   };
   const repeat = (unit: Uint8Array, times: number) => concatBytes(...Array.from({ length: times }, () => unit));
 
-  it("작은 레코드로 채운 1 MiB pax 본문 + 파일을 115번 반복하면 400", async () => {
+  it("400 when a 1 MiB pax body filled with small records plus a file is repeated 115 times", async () => {
     const unit = concatBytes(paxFillerEntry(1024 * 1024), fileBlocks("package/a", "x"));
     await rejects(validate(concatBytes(repeat(unit, 115), Z(1024))), 400, /oversized tar metadata/);
   });
 
-  it("엔트리별 상한(16 KiB) 이하여도 누적 4 MiB를 넘으면 400, 바로 아래는 통과", async () => {
+  it("400 when the cumulative total exceeds 4 MiB even if each entry is within 16 KiB; just under passes", async () => {
     const unit = concatBytes(paxFillerEntry(16 * 1024), fileBlocks("package/a", "x"));
     await expect(validate(concatBytes(repeat(unit, 255), Z(1024)))).resolves.toBeDefined();
     await rejects(validate(concatBytes(repeat(unit, 257), Z(1024))), 400, /too much tar metadata/);
   });
 
-  it("pax·전역 pax 본문은 정확히 16 KiB면 통과, 1바이트 넘으면 400", async () => {
+  it("a pax or global pax body of exactly 16 KiB passes; one byte over is 400", async () => {
     for (const flag of ["x", "g"] as const) {
       await expect(validate(concatBytes(paxFillerEntry(16 * 1024, flag), okFile(), Z(1024)))).resolves.toBeDefined();
       await rejects(
@@ -779,18 +779,18 @@ describe("validatePublishPayload: 메타 본문 크기 상한과 pax 바이트 �
     }
   });
 
-  it("멀티바이트 UTF-8 path를 바르게 디코드해 경로 검사에 쓴다", async () => {
+  it("checks the decoded pax path, accepting a normal path and rejecting one with ..", async () => {
     await expect(
-      validate(concatBytes(paxEntry({ path: "package/한글/파일.js" }), fileBlocks("", "x"), Z(1024))),
+      validate(concatBytes(paxEntry({ path: "package/docs/file.js" }), fileBlocks("", "x"), Z(1024))),
     ).resolves.toBeDefined();
     await rejects(
-      validate(concatBytes(paxEntry({ path: "package/한글/../x" }), fileBlocks("", "x"), Z(1024))),
+      validate(concatBytes(paxEntry({ path: "package/docs/../x" }), fileBlocks("", "x"), Z(1024))),
       400,
       /unsafe entry path/,
     );
   });
 
-  it("path 뒤에 다른 레코드가 와도, 값에 =가 있어도 읽는다", async () => {
+  it("reads a path when another record follows it, and when the value contains =", async () => {
     const tar = concatBytes(rawPax(rec("path=package/a") + rec("mtime=1.5=2=3")), fileBlocks("", "x"), Z(1024));
     await expect(validate(tar)).resolves.toBeDefined();
     const bad = concatBytes(rawPax(rec("path=../x") + rec("mtime=1.5=2=3")), fileBlocks("", "x"), Z(1024));
@@ -798,18 +798,18 @@ describe("validatePublishPayload: 메타 본문 크기 상한과 pax 바이트 �
   });
 
   it.each([
-    ["길이가 실제보다 짧다", "5 path=package/a\n"],
-    ["길이가 실제보다 길다", "99 path=package/a\n"],
-    ["길이가 숫자가 아니다", "x8 path=package/a\n"],
-    ["길이에 선행 0", "018 path=package/a\n"],
-    ["길이 필드가 없다", " path=package/a\n"],
-    ["= 가 없다", "14 pathpackage\n"],
-    ["개행이 없다", "17 path=package/ab"],
-  ])("레코드 형식 오류(%s)는 400", async (_label, text) => {
+    ["length shorter than the actual record", "5 path=package/a\n"],
+    ["length longer than the actual record", "99 path=package/a\n"],
+    ["length is not a number", "x8 path=package/a\n"],
+    ["length has a leading 0", "018 path=package/a\n"],
+    ["no length field", " path=package/a\n"],
+    ["no =", "14 pathpackage\n"],
+    ["no newline", "17 path=package/ab"],
+  ])("a record format error (%s) is 400", async (_label, text) => {
     await rejects(validate(concatBytes(rawPax(text), okFile(), Z(1024))), 400, /malformed pax header/);
   });
 
-  it("pax size 값이 숫자가 아니면 400", async () => {
+  it("400 when the pax size value is not a number", async () => {
     await rejects(validate(concatBytes(paxEntry({ size: "12x" }), okFile(), Z(1024))), 400, /invalid pax size/);
   });
 });

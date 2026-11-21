@@ -26,7 +26,7 @@ describe("versionFromTarballFilename", () => {
   });
 
   it.each(["other-1.0.0.tgz", "ui-.tgz", "ui-1.0.0.tar.gz", "ui.tgz"])(
-    "%s는 이 패키지의 tarball이 아니다",
+    "%s is not this package's tarball",
     (filename) => {
       expect(versionFromTarballFilename(scoped, filename)).toBeNull();
     },

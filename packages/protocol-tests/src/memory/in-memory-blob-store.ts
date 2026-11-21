@@ -13,7 +13,7 @@ interface Entry {
   head: BlobHead;
 }
 
-/** BlobStore 계약의 참조 구현. usecase 테스트가 R2 어댑터를 기다리지 않게 한다. */
+/** Reference implementation of the BlobStore contract. Lets usecase tests run without waiting for an R2 adapter. */
 export class InMemoryBlobStore implements BlobStore {
   readonly #entries = new Map<string, Entry>();
   #etagSeq = 0;
@@ -69,7 +69,7 @@ export class InMemoryBlobStore implements BlobStore {
     this.#entries.delete(key);
   }
 
-  /** 테스트 도우미: 저장된 키 목록 */
+  /** Test helper: stored keys */
   keys(): string[] {
     return [...this.#entries.keys()];
   }

@@ -3,11 +3,11 @@ import type { FlowContext } from "../context.ts";
 import { jsonResponse } from "../http.ts";
 
 /**
- * `POST /-/auth/token` — `minpm login`의 일회용 code를 토큰으로 바꾼다 (ADR-06 §3). 토큰 없이 받는다(`auth: "flow"`).
+ * `POST /-/auth/token` — exchanges `minpm login`'s one-time code for a token (ADR-06 §3). Accepted without a token (`auth: "flow"`).
  *
- * 요청: `{"grant_type":"authorization_code","code":"…","code_verifier":"…","redirect_uri":"http://127.0.0.1:<port>/"}`
- * 응답: `{"token":"minpm_…","username":"<email>","permission":"read","expires":"<ISO 8601>"}`
- * 오류는 RFC 6749 §5.2 형태(`{"error":"invalid_grant"}`)다. 실패 이유는 구분하지 않는다.
+ * Request: `{"grant_type":"authorization_code","code":"…","code_verifier":"…","redirect_uri":"http://127.0.0.1:<port>/"}`
+ * Response: `{"token":"minpm_…","username":"<email>","permission":"read","expires":"<ISO 8601>"}`
+ * Errors use the RFC 6749 §5.2 shape (`{"error":"invalid_grant"}`). Failure reasons are not distinguished.
  */
 
 const MAX_BODY_BYTES = 4 * 1024;

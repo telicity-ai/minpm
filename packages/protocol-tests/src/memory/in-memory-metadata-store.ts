@@ -34,7 +34,7 @@ interface PackageRow {
   distTags: Map<string, string>;
 }
 
-/** MetadataStore 계약의 참조 구현. 단일 스레드라 각 메서드가 곧 원자 연산이다. */
+/** Reference implementation of the MetadataStore contract. Single-threaded, so each method is atomic. */
 export class InMemoryMetadataStore implements MetadataStore {
   readonly #packages = new Map<string, PackageRow>();
   #seq = 0;

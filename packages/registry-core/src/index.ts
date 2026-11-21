@@ -1,8 +1,8 @@
 /**
- * registry-core의 공개 API. 패키지 밖에서는 이 파일로만 import한다 (dependency-cruiser가 검사한다).
+ * Public API of registry-core. Code outside this package imports only this file (dependency-cruiser checks that).
  *
- *   domain/    순수 규칙. 저장소·런타임을 모른다 (이름, 경로, tarball, 토큰, 정책, OIDC 신뢰 정책, 한도, 오류).
- *   usecases/  domain 규칙과 storage-ports를 조합해 한 가지 일을 끝내는 동작 (authenticate, login, oidc, publish, resolve, tags).
+ *   domain/    Pure rules. Knows nothing about storage or the runtime (names, paths, tarballs, tokens, policy, OIDC trust policy, limits, errors).
+ *   usecases/  Operations that combine domain rules and storage-ports to finish one job (authenticate, login, oidc, publish, resolve, tags).
  */
 
 export type { ByteRange } from "@minpm/storage-ports";

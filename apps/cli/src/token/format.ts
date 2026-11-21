@@ -1,4 +1,4 @@
-/** DB에서 온 문자열은 출력 전에 제어 문자(ESC 포함)를 `?`로 바꾼다(터미널 이스케이프 주입 방지). */
+/** Replaces control characters (including ESC) in strings from the DB with `?` before printing (blocks terminal escape injection). */
 export function sanitizeText(value: string): string {
   let result = "";
   for (const char of value) {
@@ -9,7 +9,7 @@ export function sanitizeText(value: string): string {
   return result;
 }
 
-/** `in 12d`, `in 5h`, `expired 3d ago` 같은 상대 표기. diff <= 0이면 만료(상태 판정 `expires <= now`와 같은 경계)다. */
+/** Relative labels such as `in 12d`, `in 5h`, and `expired 3d ago`. diff <= 0 means expired (same boundary as the status check `expires <= now`). */
 export function relativeTime(target: Date, now: Date): string {
   const diff = target.getTime() - now.getTime();
   const abs = Math.abs(diff);

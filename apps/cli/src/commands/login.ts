@@ -7,16 +7,16 @@ import { authTokenKey, readTextIfExists, upsertNpmrc, userNpmrcPath, writeSecret
 import { sanitizeText } from "../token/format.ts";
 import { CliError } from "../token/wrangler.ts";
 
-/** 승인을 기다리는 시간. Access 로그인(IdP)까지 거치므로 넉넉히 둔다. */
+/** How long to wait for approval. Generous, because it includes the Access login (IdP). */
 const CALLBACK_TIMEOUT_MS = 5 * 60 * 1000;
 const SCOPE = /^@[a-z0-9][a-z0-9._-]*$/;
 const CLIENT = /^[A-Za-z0-9._ -]{1,64}$/;
 
-/** 명령이 바깥 세계에 닿는 지점. 테스트는 가짜를 주입한다. */
+/** Where the command touches the outside world. Tests inject fakes. */
 export interface LoginDeps {
   createLoginRequest: typeof createLoginRequest;
   startLoopback(expectedState: string): Promise<LoopbackServer>;
-  /** 브라우저를 열지 못하면 false. 사용자는 출력된 주소를 직접 연다. */
+  /** false if the browser could not be opened. The user opens the printed address. */
   openBrowser(url: string): Promise<boolean>;
   fetch: typeof fetch;
   readText(path: string): Promise<string | null>;
@@ -48,13 +48,13 @@ export interface LoginOptions {
   registry: string;
   scope?: string;
   npmrc?: string;
-  /** commander의 `--no-browser` */
+  /** commander's `--no-browser` */
   browser?: boolean;
 }
 
 /**
- * `minpm login` — 브라우저에서 Cloudflare Access로 로그인하고 승인하면 read 토큰을 받아 `~/.npmrc`에 쓴다 (ADR-06 §3).
- * loopback redirect + PKCE(RFC 8252, RFC 7636)라 토큰 원문은 브라우저·클립보드·터미널에 나오지 않는다.
+ * `minpm login` — signs in through Cloudflare Access in the browser and, once approved, writes a read token to `~/.npmrc` (ADR-06 §3).
+ * Uses a loopback redirect plus PKCE (RFC 8252, RFC 7636), so the token plaintext never appears in the browser, clipboard, or terminal.
  */
 export async function login(options: LoginOptions, deps: LoginDeps): Promise<number> {
   let server: LoopbackServer | undefined;
@@ -187,7 +187,7 @@ function parseScope(value: string | undefined): string | undefined {
   return value;
 }
 
-/** 셸 없이 기본 브라우저를 연다. 실패해도 로그인은 계속한다(사용자가 주소를 직접 연다). */
+/** Opens the default browser without a shell. Login continues if this fails (the user opens the address). */
 function openBrowser(url: string): Promise<boolean> {
   const [command, args] =
     process.platform === "darwin"

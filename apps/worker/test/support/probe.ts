@@ -7,14 +7,14 @@ import { routes } from "../../src/routes/index.ts";
 import { type AuthFlowFactory, createApp, type RouteDef } from "../../src/routing/define.ts";
 
 /**
- * 실제 라우트 선언(`routes/index.ts`)에서 핸들러만 "어떤 라우트가 어떤 입력으로 선택됐는지" 돌려주는 프로브로 바꾼 앱.
- * 경로 정규화, Hono 라우팅, 405, 이름 검증은 프로덕션과 같은 코드를 지난다. 인증 게이트만 열어 둔다.
+ * An app that keeps the real route declarations (`routes/index.ts`) but replaces only the handlers with a probe that reports which route was selected with which input.
+ * Path normalization, Hono routing, 405, and name validation go through the same code as production. Only the auth gate is left open.
  */
 const probeRoutes: readonly RouteDef[] = routes.map((def) => {
   const keys = [...def.path.matchAll(/:(\w+)/g)].map((match) => match[1] as string).filter((key) => key !== "name");
   return {
     ...def,
-    // auth 엔드포인트도 게이트(Access 검증, rate limit)를 열고 라우팅만 본다.
+    // Auth endpoints also have their gate (Access verification, rate limit) opened; only routing is observed.
     auth: undefined,
     permission: null,
     handle: (_ctx: RequestContext, pkg?: PackageName, param?: (key: string) => string) =>
@@ -35,7 +35,7 @@ const handleRequest = createHandler(
   ),
 );
 
-/** 요청 origin을 레지스트리 주소로 쓰는 환경 */
+/** Environment that uses the request origin as the registry URL */
 const originEnv: Env = { ...env, REGISTRY_URL: "" };
 
 export function send(method: string, path: string): Promise<Response> {
@@ -48,10 +48,10 @@ export type Outcome =
   | { kind: "method-not-allowed"; allow: string[] }
   | { kind: "bad-request"; reason: string };
 
-/** 프로브 앱이 이 요청에서 무엇을 골랐는지. HEAD는 본문이 없어서 읽을 수 없으니 `send()`의 상태 코드로 본다. */
+/** What the probe app selected for this request. HEAD has no body to read, so look at the status from `send()`. */
 export async function probe(method: string, path: string): Promise<Outcome> {
   const res = await send(method, path);
-  // HEAD 응답은 본문이 없다.
+  // A HEAD response has no body.
   const text = await res.text();
   const body = (text ? JSON.parse(text) : {}) as Record<string, unknown>;
   switch (res.status) {

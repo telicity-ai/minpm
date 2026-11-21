@@ -11,13 +11,13 @@ export interface WranglerResult {
 
 export type RunWrangler = (args: string[]) => Promise<WranglerResult>;
 
-/** 사용자에게 그대로 보여 줘도 되는 오류. 명령은 이 오류를 잡아 메시지만 출력하고 종료 코드 1로 끝낸다. */
+/** An error safe to show the user as-is. Commands catch it, print only the message, and exit 1. */
 export class CliError extends Error {}
 
-/** wrangler 프로세스를 시작하지 못한 실패(실행 파일 없음 등). D1에는 아무것도 쓰이지 않았다. */
+/** Failure to start the wrangler process (missing executable, and so on). Nothing was written to D1. */
 export class WranglerNotStartedError extends CliError {}
 
-/** cwd에서 위로 올라가며 `node_modules/.bin/wrangler`를 찾는다. 없으면 null(PATH의 wrangler를 쓴다). npx로 내려받지 않는다. */
+/** Walks up from cwd looking for `node_modules/.bin/wrangler`. null if absent (use wrangler on PATH). Does not download via npx. */
 export function findLocalWrangler(startDir: string, exists: (path: string) => boolean = existsSync): string | null {
   const name = process.platform === "win32" ? "wrangler.cmd" : "wrangler";
   let dir = resolve(startDir);
@@ -30,13 +30,13 @@ export function findLocalWrangler(startDir: string, exists: (path: string) => bo
   }
 }
 
-/** pepper는 자식 프로세스(wrangler)가 알 필요 없다. 환경 변수로 새어 나가지 않게 뺀다. */
+/** The child process (wrangler) does not need the pepper. Strip it so it cannot leak through the environment. */
 export function envWithoutPepper(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const { TOKEN_PEPPER: _pepper, ...rest } = env;
   return rest;
 }
 
-/** shell 없이 인자 배열로 wrangler를 실행한다(셸 주입 차단). */
+/** Runs wrangler with an argument array and no shell (blocks shell injection). */
 export function runWranglerProcess(
   args: string[],
   options: { cwd?: string; env?: NodeJS.ProcessEnv } = {},
@@ -78,7 +78,7 @@ export interface D1Target {
   local: boolean;
 }
 
-/** `minpm token`·`minpm trust`가 함께 쓰는 D1 대상 옵션. */
+/** D1 target options shared by `minpm token` and `minpm trust`. */
 export interface TargetOptions {
   database?: string;
   config?: string;
@@ -86,7 +86,7 @@ export interface TargetOptions {
 }
 
 const DEFAULT_DATABASE = "DB";
-// `-`로 시작하는 값은 wrangler가 옵션으로 해석할 수 있어 database는 식별자 형태만, config는 `-` 시작만 거부한다.
+// A value starting with `-` can be parsed as a wrangler option, so database must look like an identifier and config rejects a leading `-`.
 const DATABASE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
 
 export function targetOf(options: TargetOptions): D1Target {
@@ -109,7 +109,7 @@ export function withTargetOptions(command: Command): Command {
     .option("--local", "use the local D1 instead of the remote one");
 }
 
-/** SQL 생성 함수는 제어 문자 등 잘못된 값에 Error를 던진다. 사용자 입력 오류로 바꿔 알린다. */
+/** SQL builders throw Error on bad values such as control characters. Turn that into a user-input error. */
 export function buildSql(build: () => string): string {
   try {
     return build();
@@ -118,7 +118,7 @@ export function buildSql(build: () => string): string {
   }
 }
 
-/** `wrangler d1 execute`를 실행하고 `--json` 결과(문장별 결과 배열)를 돌려준다. 실패는 CliError. */
+/** Runs `wrangler d1 execute` and returns the `--json` result (an array of per-statement results). Failure is a CliError. */
 export async function executeD1(run: RunWrangler, target: D1Target, sql: string): Promise<D1StatementResult[]> {
   const args = ["d1", "execute", target.database, target.local ? "--local" : "--remote", "--json"];
   if (target.config) args.push("--config", target.config);
@@ -135,7 +135,7 @@ export interface D1StatementResult {
   results: Record<string, unknown>[];
 }
 
-/** wrangler가 앞에 안내 문구를 붙일 수 있어 첫 `[`부터 파싱을 시도한다. 형태가 다르면 CliError. */
+/** wrangler may prefix a notice, so parsing starts at the first `[`. A different shape is a CliError. */
 function parseD1Json(stdout: string): D1StatementResult[] {
   const start = stdout.indexOf("[");
   let parsed: unknown;

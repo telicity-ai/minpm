@@ -1,10 +1,10 @@
 /**
- * 저장소 포트가 던지는 오류. usecases가 잡아 `RegistryError`(HTTP 상태)로 바꾼다.
- * 어댑터는 저장소 고유 오류(D1 UNIQUE 위반, R2 오류 등)를 그대로 던지지 않고 아래 오류로 변환한다.
- * 여기 없는 오류(네트워크, 저장소 장애 등)는 그대로 던져도 되며 usecases는 5xx로 처리한다.
+ * Errors thrown by storage ports. Usecases catch them and map them to `RegistryError` (HTTP status).
+ * Adapters must not throw store-specific errors (D1 UNIQUE violations, R2 errors, and so on) as-is; convert them to the errors below.
+ * Errors not listed here (network, store outage, and so on) may be thrown as-is; usecases treat them as 5xx.
  */
 
-/** 같은 (package, version)이 이미 게시되었거나 다른 게시가 진행 중이다 (§5.1 Reserve, INV-1). */
+/** The same (package, version) is already published, or another publish is in progress (§5.1 Reserve, INV-1). */
 export class VersionConflictError extends Error {
   override readonly name = "VersionConflictError";
 
@@ -16,7 +16,7 @@ export class VersionConflictError extends Error {
   }
 }
 
-/** commit 시 reservation이 없거나 임대가 만료되어 다른 상태로 바뀌었다 (§5.2). */
+/** On commit, the reservation is gone or the lease expired and the row moved to another state (§5.2). */
 export class ReservationLostError extends Error {
   override readonly name = "ReservationLostError";
 
@@ -25,7 +25,7 @@ export class ReservationLostError extends Error {
   }
 }
 
-/** 패키지가 없거나 AVAILABLE 버전이 하나도 없다. */
+/** The package is missing, or it has no AVAILABLE version. */
 export class PackageNotFoundError extends Error {
   override readonly name = "PackageNotFoundError";
 
@@ -34,7 +34,7 @@ export class PackageNotFoundError extends Error {
   }
 }
 
-/** dist-tag의 대상 버전이 없거나 AVAILABLE이 아니다 (INV-3). */
+/** The dist-tag target version is missing or not AVAILABLE (INV-3). */
 export class VersionNotAvailableError extends Error {
   override readonly name = "VersionNotAvailableError";
 
@@ -46,7 +46,7 @@ export class VersionNotAvailableError extends Error {
   }
 }
 
-/** BlobStore에 넘긴 본문의 크기나 SHA-512가 attrs와 다르다. 아무것도 기록하지 않는다 (INV-2). */
+/** The body passed to BlobStore differs from attrs in size or SHA-512. Nothing is recorded (INV-2). */
 export class BlobIntegrityError extends Error {
   override readonly name = "BlobIntegrityError";
 

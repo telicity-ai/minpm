@@ -1,8 +1,8 @@
 import type { ReadableWritablePair } from "node:stream/web";
 
 /**
- * publish 테스트용 빌더. 웹 표준 API만 쓰고 다른 파일을 import하지 않는다.
- * Workers(Miniflare)와 Node 테스트에 그대로 복사해 쓸 수 있어야 한다.
+ * Builders for publish tests. Uses only web-standard APIs and imports no other files.
+ * Must be copyable as-is into Workers (Miniflare) and Node tests.
  */
 
 interface TarEntry {
@@ -10,9 +10,9 @@ interface TarEntry {
   content?: string | Uint8Array;
   type?: "file" | "dir" | "symlink" | "hardlink";
   linkname?: string;
-  /** 이 엔트리 앞에 pax 확장 헤더(`x`)를 붙인다. 예: `{ path: "package/../evil" }` */
+  /** Prepend a pax extended header (`x`) before this entry. Example: `{ path: "package/../evil" }` */
   pax?: Record<string, string>;
-  /** 이 엔트리 앞에 GNU long name 헤더(`L`)를 붙인다. */
+  /** Prepend a GNU long-name header (`L`) before this entry. */
   longName?: string;
 }
 
@@ -26,7 +26,7 @@ function writeString(block: Uint8Array, offset: number, value: string, max: numb
   block.set(encoder.encode(value).subarray(0, max), offset);
 }
 
-/** ustar 헤더 한 블록. checksum을 계산해 넣는다. */
+/** One ustar header block. Computes and writes the checksum. */
 function tarHeader(path: string, size: number, typeflag: string, linkname = ""): Uint8Array {
   const block = new Uint8Array(512);
   writeString(block, 0, path, 100);
@@ -76,7 +76,7 @@ function paxRecords(records: Record<string, string>): Uint8Array {
   return join(parts);
 }
 
-/** 엔트리 목록으로 ustar tar 바이트를 만든다(압축 안 함). 끝에 0 블록 두 개를 붙인다. */
+/** Builds uncompressed ustar bytes from entries. Appends two zero blocks. */
 function tarBytes(entries: TarEntry[]): Uint8Array {
   const parts: Uint8Array[] = [];
   for (const entry of entries) {
@@ -122,7 +122,7 @@ async function gzip(data: Uint8Array): Promise<Uint8Array> {
   );
 }
 
-/** 기본 tarball: `package/package.json` 하나. */
+/** Default tarball: a single `package/package.json`. */
 export async function buildTarball(entries?: TarEntry[]): Promise<Uint8Array> {
   return gzip(tarBytes(entries ?? [{ path: "package/package.json", content: '{"name":"x"}' }]));
 }
@@ -150,21 +150,21 @@ export async function sha1Hex(data: Uint8Array): Promise<string> {
 interface PublishBodyOptions {
   name: string;
   version: string;
-  /** 기본: `buildTarball()` */
+  /** Default: `buildTarball()` */
   tarball?: Uint8Array;
-  /** 기본: `{ latest: version }`. `null`이면 `dist-tags` 필드를 뺀다. */
+  /** Default: `{ latest: version }`. `null` omits the `dist-tags` field. */
   distTags?: Record<string, string> | null;
-  /** `versions[version]`에 덮어쓸 필드. `dist`도 여기서 바꾼다. */
+  /** Fields to overlay on `versions[version]`. Change `dist` here too. */
   manifest?: Record<string, unknown>;
-  /** attachment 파일명. 기본: npm 클라이언트 형태 `<name>-<version>.tgz` */
+  /** Attachment file name. Default: the npm client form `<name>-<version>.tgz` */
   attachmentName?: string;
-  /** attachment 객체에 덮어쓸 필드 (`data`, `length`, `content_type`) */
+  /** Fields to overlay on the attachment object (`data`, `length`, `content_type`) */
   attachment?: Record<string, unknown>;
-  /** 본문 최상위에 덮어쓸 필드. `undefined`로 두면 그 필드를 뺀다. */
+  /** Fields to overlay on the top-level body. `undefined` omits that field. */
   body?: Record<string, unknown>;
 }
 
-/** libnpmpublish가 보내는 형태의 PUT 본문을 만든다. integrity·shasum은 tarball에서 계산한다. */
+/** Builds the PUT body libnpmpublish sends. integrity and shasum are computed from the tarball. */
 export async function buildPublishBody(options: PublishBodyOptions): Promise<Record<string, unknown>> {
   const { name, version } = options;
   const tarball = options.tarball ?? (await buildTarball());

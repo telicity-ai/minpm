@@ -13,26 +13,26 @@ import type { RegistryDeps } from "./deps.ts";
 
 export type PackumentFormat = "full" | "abbreviated";
 
-/** `Accept: application/vnd.npm.install-v1+json`이면 설치용 축약 packument를 반환한다 (§4.2). */
+/** `Accept: application/vnd.npm.install-v1+json` returns the abbreviated packument used for install (§4.2). */
 export const ABBREVIATED_PACKUMENT_MEDIA_TYPE = "application/vnd.npm.install-v1+json";
 
 export interface PackumentRequest {
   pkg: PackageName;
   format: PackumentFormat;
-  /** 운영자가 정한 레지스트리 주소. dist.tarball을 이 주소 기준으로 만든다 (§3.1). */
+  /** Registry address set by the operator. dist.tarball is built relative to this address (§3.1). */
   registryUrl: URL;
 }
 
 export interface PackumentResult {
   document: Packument | AbbreviatedPackument;
-  /** 메타데이터 revision(updatedAt)에서 만든 약한 ETag. `If-None-Match` 처리는 라우트가 한다 (§4.2). */
+  /** Weak ETag built from the metadata revision (updatedAt). The route handles `If-None-Match` (§4.2). */
   etag: string;
   lastModified: Date;
 }
 
 /**
- * packument를 만든다 (§4.2). AVAILABLE 버전만 포함하며
- * dist.integrity(SHA-512 SRI), dist.shasum(SHA-1), dist.tarball(tarballUrl())을 채운다. 없으면 null (404).
+ * Builds a packument (§4.2). Includes only AVAILABLE versions and fills
+ * dist.integrity (SHA-512 SRI), dist.shasum (SHA-1), and dist.tarball (tarballUrl()). Null when missing (404).
  */
 export async function getPackument(deps: RegistryDeps, request: PackumentRequest): Promise<PackumentResult | null> {
   const { pkg, format, registryUrl } = request;
@@ -51,15 +51,15 @@ export async function getPackument(deps: RegistryDeps, request: PackumentRequest
 }
 
 /**
- * 같은 URL이 Accept에 따라 전체/축약으로 다른 표현을 내고, dist.tarball은 REGISTRY_URL에 따라 달라진다.
- * 표현이 달라지면 ETag도 달라야 하므로 revision(updatedAt)에 형식과 registryUrl 해시를 함께 넣는다.
+ * The same URL is a different representation (full or abbreviated) depending on Accept, and dist.tarball depends on REGISTRY_URL.
+ * A different representation needs a different ETag, so the format and a hash of registryUrl are included with the revision (updatedAt).
  */
 function packumentEtag(updatedAt: Date, format: PackumentFormat, registryUrl: URL): string {
   const marker = format === "abbreviated" ? "a" : "f";
   return `W/"${updatedAt.getTime()}-${marker}-${fnv1a32Hex(registryUrl.href)}"`;
 }
 
-/** FNV-1a 32bit. 동기로 계산되는 짧은 해시이며 보안 용도가 아니다. */
+/** FNV-1a 32-bit. A short hash computed synchronously; not for security. */
 function fnv1a32Hex(input: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < input.length; i++) {
@@ -69,7 +69,7 @@ function fnv1a32Hex(input: string): string {
   return hash.toString(16).padStart(8, "0");
 }
 
-/** `/{name}/{version}`. AVAILABLE 버전의 manifest(dist 포함). 없으면 null (404). dist-tag 이름 해석은 하지 않는다 (M2). */
+/** `/{name}/{version}`. Manifest of an AVAILABLE version (including dist). Null when missing (404). Dist-tag names are not resolved (M2). */
 export async function getVersionManifest(
   deps: RegistryDeps,
   request: { pkg: PackageName; version: string; registryUrl: URL },
@@ -88,15 +88,15 @@ export interface TarballResult {
   body: ReadableStream<Uint8Array>;
   sizeBytes: number;
   etag: string;
-  /** SRI SHA-512. 응답 헤더에 쓰지 않아도 되지만 검증에 쓸 수 있다. */
+  /** SRI SHA-512. Does not have to be a response header, but can be used for verification. */
   integrity: string;
-  /** Range 요청이었다면 실제 반환 범위 */
+  /** Actual returned range when the request was a Range request */
   range?: { offset: number; length: number };
 }
 
 /**
- * tarball 객체를 연다 (§4.1). metadata.resolveVersion의 blob.key로 blobs.get한다. R2 목록으로 버전을 추론하지 않는다 (§3.1).
- * 버전이 AVAILABLE이 아니면 null (404). D1에는 있는데 R2에 객체가 없으면 500 (정합성 오류).
+ * Opens the tarball object (§4.1). blobs.get uses the blob.key from metadata.resolveVersion. Versions are not inferred from an R2 listing (§3.1).
+ * Null when the version is not AVAILABLE (404). 500 when D1 has the row but R2 has no object (consistency error).
  */
 export async function getTarball(deps: RegistryDeps, request: TarballRequest): Promise<TarballResult | null> {
   const { pkg, version, range } = request;
@@ -104,13 +104,13 @@ export async function getTarball(deps: RegistryDeps, request: TarballRequest): P
   if (record === null) {
     return null;
   }
-  // blob을 열기 전에 크기만으로 만족 불가를 판정한다.
+  // Decide unsatisfiable from the size alone, before opening the blob.
   if (range !== undefined && !isSatisfiable(range, record.blob.sizeBytes)) {
     throw new RegistryError(416, "range not satisfiable");
   }
   const stored = await deps.blobs.get(record.blob.key, range);
   if (stored === null) {
-    // D1에는 있는데 R2에 없다: 정합성 오류. RegistryError가 아니므로 라우팅 계층이 500으로 바꾸고 로그를 남긴다.
+    // Present in D1 but missing in R2: a consistency error. Not a RegistryError, so the routing layer turns it into 500 and logs it.
     throw new Error(`blob missing for ${pkg.name}@${version}: ${record.blob.key}`);
   }
   return {

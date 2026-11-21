@@ -8,12 +8,12 @@ import {
 import type { AccessContext } from "../context.ts";
 
 /**
- * `minpm login` 승인 화면 (ADR-06 §3). Access JWT 검증을 통과한 요청만 온다(`auth: "access"`).
+ * `minpm login` approval page (ADR-06 §3). Only requests that passed Access JWT verification arrive (`auth: "access"`).
  *
- *   GET  /-/web/authorize   승인 화면
- *   POST /-/web/authorize   승인·거부 → `redirect_uri`로 303 (code는 여기에만 실린다)
+ *   GET  /-/web/authorize   approval page
+ *   POST /-/web/authorize   approve or deny → 303 to `redirect_uri` (the code is carried only there)
  *
- * 토큰 원문은 이 화면에 나오지 않는다. CLI가 code를 받아 `/-/auth/token`에서 직접 교환한다.
+ * The token plaintext never appears on this page. The CLI receives the code and exchanges it itself at `/-/auth/token`.
  */
 
 const MAX_FORM_BYTES = 4 * 1024;
@@ -21,14 +21,14 @@ const MAX_FORM_BYTES = 4 * 1024;
 const HTML_HEADERS = {
   "content-type": "text/html; charset=utf-8",
   "cache-control": "no-store",
-  // 승인 폼은 자기 자신으로만 제출되고, 승인 뒤 loopback 주소로 리디렉션된다(Chrome은 form-action을 리디렉션에도 적용한다).
+  // The approval form submits only to itself, then redirects to a loopback address (Chrome also applies form-action to redirects).
   "content-security-policy":
     "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'none'",
   "x-frame-options": "DENY",
   "x-content-type-options": "nosniff",
-  // no-referrer로 두면 브라우저가 승인 폼 POST에 `Origin: null`을 보내 아래 CSRF 검사가 항상 실패한다(Fetch 표준의 "append a
-  // request Origin header"). same-origin은 같은 origin에만 Origin·Referer를 보내고 다른 사이트에는 보내지 않는다.
-  // 127.0.0.1로 가는 303 응답은 따로 no-referrer다.
+  // no-referrer makes the browser send `Origin: null` on the approval form POST, so the CSRF check below always fails (the Fetch standard's "append a
+  // request Origin header"). same-origin sends Origin and Referer only to the same origin, not to other sites.
+  // The 303 response to 127.0.0.1 is separately no-referrer.
   "referrer-policy": "same-origin",
 };
 
@@ -42,7 +42,7 @@ export function authorizePage(ctx: AccessContext): Response {
 }
 
 export async function authorizeDecision(ctx: AccessContext): Promise<Response> {
-  // CSRF: 승인은 이 레지스트리 화면에서 제출한 폼만 받는다.
+  // CSRF: approval accepts only a form submitted from this registry page.
   if (ctx.request.headers.get("origin") !== ctx.registryUrl.origin) {
     return errorPage(403, "This request did not come from the approval page.");
   }
@@ -84,7 +84,7 @@ function approvalPage(ctx: AccessContext, request: AuthorizeRequest): string {
   const port = new URL(request.redirectUri).port;
   const days = TOKEN_TTL_DAYS[SELF_ISSUE_PERMISSION].default;
   const hidden = (name: string, value: string) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
-  // 폼 action은 상대 경로라 REGISTRY_URL의 하위 경로를 그대로 따른다.
+  // The form action is a relative path, so it follows REGISTRY_URL's subpath.
   return page(
     "Approve minpm login",
     `<h1>Approve minpm login</h1>
@@ -151,7 +151,7 @@ function escapeHtml(value: string): string {
     .replaceAll("'", "&#39;");
 }
 
-/** 본문을 `limit` 바이트까지만 읽는다. 넘으면 null. */
+/** Reads the body only up to `limit` bytes. Returns null if it exceeds that. */
 async function readLimited(request: Request, limit: number): Promise<string | null> {
   const length = Number(request.headers.get("content-length") ?? "0");
   if (length > limit) {

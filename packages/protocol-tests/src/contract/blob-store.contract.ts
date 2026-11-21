@@ -14,19 +14,19 @@ async function sample(text: string): Promise<{ bytes: Uint8Array; attrs: BlobAtt
 const uniqueKey = () => `blobs/sha512/contract-${crypto.randomUUID()}.tgz`;
 
 /**
- * BlobStore 계약 (`storage-ports/src/blob-store.ts`). 모든 어댑터가 통과해야 한다.
- * 어댑터가 공유 저장소를 쓰므로 키는 테스트마다 새로 만든다.
+ * BlobStore contract (`storage-ports/src/blob-store.ts`). Every adapter must pass it.
+ * Adapters may share a store, so each test uses a fresh key.
  */
 export function blobStoreContract(label: string, createStore: () => BlobStore | Promise<BlobStore>): void {
   describe(`BlobStore contract: ${label}`, () => {
-    it("없는 키는 get·head 모두 null", async () => {
+    it("an unknown key is null for both get and head", async () => {
       const store = await createStore();
       const key = uniqueKey();
       expect(await store.get(key)).toBeNull();
       expect(await store.head(key)).toBeNull();
     });
 
-    it("putIfAbsent는 새 키를 created로 저장하고 head에 무결성 값을 기록한다", async () => {
+    it("putIfAbsent stores a new key as created and records the integrity on head", async () => {
       const store = await createStore();
       const key = uniqueKey();
       const { bytes, attrs } = await sample("hello tarball");
@@ -40,7 +40,7 @@ export function blobStoreContract(label: string, createStore: () => BlobStore | 
       expect(await readAll((blob as NonNullable<typeof blob>).body)).toEqual(bytes);
     });
 
-    it("이미 있는 키는 덮어쓰지 않고 exists와 기존 head를 돌려준다", async () => {
+    it("an existing key is not overwritten and returns exists with the original head", async () => {
       const store = await createStore();
       const key = uniqueKey();
       const first = await sample("first");
@@ -54,7 +54,7 @@ export function blobStoreContract(label: string, createStore: () => BlobStore | 
       expect(await readAll((blob as NonNullable<typeof blob>).body)).toEqual(first.bytes);
     });
 
-    it("같은 키 동시 putIfAbsent에서 created는 정확히 하나", async () => {
+    it("concurrent putIfAbsent of the same key yields exactly one created", async () => {
       const store = await createStore();
       const key = uniqueKey();
       const { bytes, attrs } = await sample("race");
@@ -62,7 +62,7 @@ export function blobStoreContract(label: string, createStore: () => BlobStore | 
       expect(results.filter((r) => r.status === "created")).toHaveLength(1);
     });
 
-    it("크기나 SHA-512가 attrs와 다르면 BlobIntegrityError를 던지고 아무것도 쓰지 않는다 (INV-2)", async () => {
+    it("a size or SHA-512 that differs from attrs throws BlobIntegrityError and writes nothing (INV-2)", async () => {
       const store = await createStore();
       const key = uniqueKey();
       const { bytes, attrs } = await sample("integrity");
@@ -76,7 +76,7 @@ export function blobStoreContract(label: string, createStore: () => BlobStore | 
       expect(await store.head(key)).toBeNull();
     });
 
-    it("키가 이미 있어도 잘못된 입력은 BlobIntegrityError", async () => {
+    it("bad input is BlobIntegrityError even when the key already exists", async () => {
       const store = await createStore();
       const key = uniqueKey();
       const { bytes, attrs } = await sample("existing");
@@ -87,7 +87,7 @@ export function blobStoreContract(label: string, createStore: () => BlobStore | 
       );
     });
 
-    it("get은 Range(offset/length, suffix)를 지원하고 실제 범위를 돌려준다", async () => {
+    it("get supports Range (offset/length, suffix) and returns the actual range", async () => {
       const store = await createStore();
       const key = uniqueKey();
       const { bytes, attrs } = await sample("0123456789");
@@ -105,7 +105,7 @@ export function blobStoreContract(label: string, createStore: () => BlobStore | 
       expect(new TextDecoder().decode(await readAll((open as NonNullable<typeof open>).body))).toBe("89");
     });
 
-    it("delete는 객체를 지우고, 없는 키에도 오류 없이 끝난다 (멱등)", async () => {
+    it("delete removes the object and finishes without error on an unknown key (idempotent)", async () => {
       const store = await createStore();
       const key = uniqueKey();
       const { bytes, attrs } = await sample("to delete");

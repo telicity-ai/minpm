@@ -2,7 +2,7 @@ import { createMemoryPorts, type InMemoryAuthStore } from "@minpm/protocol-tests
 import { type PackageName, parsePackageName } from "../src/domain/package-name.ts";
 import type { AuthDeps, RegistryDeps } from "../src/usecases/deps.ts";
 
-/** 테스트 픽스처용. 브랜드 타입이라 리터럴로는 만들 수 없으므로 실제 검증을 거친다. */
+/** For test fixtures. The branded type cannot be built from a literal, so it goes through real validation. */
 export function pkgName(raw: string): PackageName {
   const parsed = parsePackageName(raw, "read");
   if (!parsed.ok) {
@@ -11,13 +11,13 @@ export function pkgName(raw: string): PackageName {
   return parsed.value;
 }
 
-/** usecase 테스트용 저장소 포트. 실제 D1·R2 어댑터 없이 in-memory 구현으로 조립한다. */
+/** Storage ports for usecase tests. Assembled from the in-memory implementation, without real D1 or R2 adapters. */
 export function createMemoryDeps(now: () => Date = () => new Date("2026-01-01T00:00:00.000Z")): RegistryDeps {
   const { blobs, metadata } = createMemoryPorts();
   return { blobs, metadata, now };
 }
 
-/** 인증 테스트용 포트. `tokens.add()`로 토큰 레코드를 심는다. */
+/** Ports for auth tests. Seed a token record with `tokens.add()`. */
 export function createMemoryAuthDeps(pepper = "test-pepper"): AuthDeps & { tokens: InMemoryAuthStore } {
   return { tokens: createMemoryPorts().tokens, pepper };
 }

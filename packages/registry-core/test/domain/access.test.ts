@@ -13,20 +13,20 @@ const principal = (
 });
 
 describe("checkAccess", () => {
-  it("권한 수준이 모자라면 forbidden", () => {
+  it("forbidden when the permission level is too low", () => {
     expect(checkAccess(principal("read"), "publish", pkgName("@acme/ui"))).toBe("forbidden");
     expect(checkAccess(principal("publish"), "publish", pkgName("@acme/ui"))).toBe("ok");
     expect(checkAccess(principal("admin"), "read", null)).toBe("ok");
   });
 
-  it("scope 제한 밖의 패키지는 forbidden, 패키지를 다루지 않는 라우트는 권한 수준만 본다", () => {
+  it("a package outside the scope limit is forbidden; a route that does not deal with a package checks only the permission level", () => {
     expect(checkAccess(principal("publish", ["@acme"]), "read", pkgName("@other/ui"))).toBe("forbidden");
     expect(checkAccess(principal("publish", ["@acme"]), "read", pkgName("lodash"))).toBe("forbidden");
     expect(checkAccess(principal("publish", ["@acme"]), "read", pkgName("@acme/ui"))).toBe("ok");
     expect(checkAccess(principal("read", ["@acme"]), "read", null)).toBe("ok");
   });
 
-  it("패키지 단위 grant는 그 패키지 하나만 허용한다 (ADR-07 §5)", () => {
+  it("a per-package grant allows only that one package (ADR-07 §5)", () => {
     const oidc = principal("publish", [], ["@acme/ui"]);
     expect(checkAccess(oidc, "publish", pkgName("@acme/ui"))).toBe("ok");
     expect(checkAccess(oidc, "publish", pkgName("@acme/other"))).toBe("forbidden");

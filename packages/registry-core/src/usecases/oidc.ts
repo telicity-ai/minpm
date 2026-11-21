@@ -7,19 +7,19 @@ import type { AuthDeps } from "./deps.ts";
 export type OidcExchangeResult =
   | { ok: true; token: string; publicId: string; expiresAt: Date; policyId: number }
   /**
-   * 응답에서는 구분하지 않는다(모두 같은 401, ADR-07 §1). `reason`은 운영자가 정책을 고칠 수 있도록 로그에만 남긴다.
-   * - runner: GitHub-hosted runner가 아니다.
-   * - policy: 이 패키지의 신뢰 정책 중 맞는 것이 없다.
-   * - replay: 이미 교환한 JWT다.
+   * Not distinguished in the response (all the same 401, ADR-07 §1). `reason` is logged only, so an operator can fix the policy.
+   * - runner: not a GitHub-hosted runner.
+   * - policy: none of this package's trust policies match.
+   * - replay: this JWT was already exchanged.
    */
   | { ok: false; reason: "runner" | "policy" | "replay" };
 
 /**
- * 서명 검증을 통과한 CI OIDC 클레임을 이 패키지 하나에만 쓸 수 있는 짧은 `publish` 토큰으로 바꾼다 (ADR-07 §4~§6).
- * AuthStore만 쓴다 (INV-4 예외의 경계).
+ * Turns a signature-verified CI OIDC claim into a short `publish` token that can be used only for this one package (ADR-07 §4–§6).
+ * Uses only AuthStore (the boundary of the INV-4 exception).
  *
- * 순서는 runner → 신뢰 정책 → `jti` 기록 → 토큰 발급이다. 정책에서 떨어진 JWT는 `jti`를 쓰지 않는다.
- * 토큰은 `issued_via: "oidc"`, subject는 OIDC `sub`, label은 `github:<owner/repo>`, 수명은 `OIDC_TOKEN_TTL_MS`다.
+ * Order is runner, then trust policy, then recording `jti`, then issuing the token. A JWT that fails the policy does not consume `jti`.
+ * The token is `issued_via: "oidc"`, the subject is the OIDC `sub`, the label is `github:<owner/repo>`, and the lifetime is `OIDC_TOKEN_TTL_MS`.
  */
 export async function exchangeOidcToken(
   deps: AuthDeps,

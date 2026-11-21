@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { createMemoryAuthDeps, createMemoryDeps } from "../support.ts";
 
 /**
- * usecase 구현 세션이 따라 쓸 기준 예시: in-memory 포트만으로 게시 상태 기계(reserve → store → commit)가 닫힌다.
- * publish 구현은 이 순서를 usecase 안에서 수행한다 (§5.1).
+ * Reference example for the usecase implementation session: the publish state machine (reserve → store → commit) closes with in-memory ports alone.
+ * The publish implementation runs this sequence inside the usecase (§5.1).
  */
 describe("in-memory ports", () => {
   it("reserve → putIfAbsent → commit → resolve", async () => {
@@ -37,7 +37,7 @@ describe("in-memory ports", () => {
     expect(await deps.blobs.head(key)).toMatchObject({ integrity });
   });
 
-  it("인증 포트: 심어 둔 토큰 레코드를 publicId로 찾는다", async () => {
+  it("auth port: finds a seeded token record by publicId", async () => {
     const deps = createMemoryAuthDeps();
     await deps.tokens.add({
       publicId: "abcdefghijklmnop",

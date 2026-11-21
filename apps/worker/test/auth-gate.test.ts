@@ -5,8 +5,8 @@ import type { RouteDef } from "../src/routing/define.ts";
 import { createAuthApp } from "./support/auth-fixture.ts";
 
 /**
- * INV-4 순서 계약: 이름 검증(400) → 인증(401, AuthStore만 읽음) → 권한·scope(403) → RequestContext(패키지 데이터) → 핸들러.
- * 401·403·400에서는 `makeContext`(패키지 데이터 어댑터 생성)와 핸들러가 불리지 않는다.
+ * INV-4 order contract: name validation (400) → authentication (401, reads only AuthStore) → permission and scope (403) → RequestContext (package data) → handler.
+ * On 401, 403, and 400, `makeContext` (building package-data adapters) and the handler are not called.
  */
 describe("auth gate order (INV-4)", () => {
   function build(options: Parameters<typeof createAuthApp>[0] = {}) {
@@ -39,7 +39,7 @@ describe("auth gate order (INV-4)", () => {
 
   const PATH = "/@acme%2fui";
 
-  describe("401: 인증 실패", () => {
+  describe("401: authentication failure", () => {
     async function failures() {
       const { app, handled } = build();
       const valid = await app.issueToken({ permission: "read" });
@@ -48,17 +48,17 @@ describe("auth gate order (INV-4)", () => {
       const expired = await app.issueToken({ permission: "read", expiresAt: new Date(app.now.getTime() - 1000) });
       const revoked = await app.issueToken({ permission: "read", revokedAt: new Date(app.now.getTime() - 1000) });
       const cases: [string, { token?: string; headers?: Record<string, string> }][] = [
-        ["헤더 없음", {}],
-        ["형식 오류", { token: "not-a-token" }],
-        ["모르는 id", { token: unknown.token }],
-        ["secret 불일치", { token: wrongSecret }],
-        ["만료", { token: expired.token }],
-        ["회수", { token: revoked.token }],
+        ["missing header", {}],
+        ["malformed", { token: "not-a-token" }],
+        ["unknown id", { token: unknown.token }],
+        ["secret mismatch", { token: wrongSecret }],
+        ["expired", { token: expired.token }],
+        ["revoked", { token: revoked.token }],
       ];
       return { app, handled, cases };
     }
 
-    it("여섯 실패 경우 모두 401과 WWW-Authenticate, no-store를 돌려주고 컨텍스트·핸들러에 닿지 않는다", async () => {
+    it("all six failure cases return 401, WWW-Authenticate, and no-store, and do not reach the context or handler", async () => {
       const { app, handled, cases } = await failures();
       for (const [label, init] of cases) {
         const res = await app.send("GET", PATH, init);
@@ -70,7 +70,7 @@ describe("auth gate order (INV-4)", () => {
       expect(handled).toEqual([]);
     });
 
-    it("실패 이유를 구분하지 않는다: 여섯 응답의 status·본문·www-authenticate가 같다", async () => {
+    it("does not distinguish failure reasons: the six responses share status, body, and www-authenticate", async () => {
       const { app, cases } = await failures();
       const seen = new Set<string>();
       for (const [, init] of cases) {
@@ -81,8 +81,8 @@ describe("auth gate order (INV-4)", () => {
     });
   });
 
-  describe("403: 권한·scope 부족", () => {
-    it("read 토큰으로 publish 권한 라우트를 호출하면 403이고 컨텍스트·핸들러에 닿지 않는다", async () => {
+  describe("403: insufficient permission or scope", () => {
+    it("calling a publish route with a read token is 403 and does not reach the context or handler", async () => {
       const { app, handled } = build();
       const { token } = await app.issueToken({ permission: "read" });
       const res = await app.send("PUT", PATH, { token });
@@ -92,7 +92,7 @@ describe("auth gate order (INV-4)", () => {
       expect(handled).toEqual([]);
     });
 
-    it("scope allowlist 밖의 패키지는 403이고 컨텍스트·핸들러에 닿지 않는다", async () => {
+    it("a package outside the scope allowlist is 403 and does not reach the context or handler", async () => {
       const { app, handled } = build();
       const { token } = await app.issueToken({ permission: "read", packageScopes: ["@acme"] });
       const res = await app.send("GET", "/@other%2fui", { token });
@@ -102,7 +102,7 @@ describe("auth gate order (INV-4)", () => {
     });
   });
 
-  it("유효한 토큰이면 그 principal로 컨텍스트를 정확히 1회 만들고 핸들러를 부른다", async () => {
+  it("a valid token creates the context exactly once with that principal and calls the handler", async () => {
     const { app, handled } = build();
     const { token, publicId } = await app.issueToken({
       permission: "publish",
@@ -120,7 +120,7 @@ describe("auth gate order (INV-4)", () => {
     expect(app.contexts).toEqual([expected]);
   });
 
-  it("이름이 잘못되면 토큰 없이도 400이고 인증 의존성을 만들지 않는다 (이름 검증이 인증보다 먼저)", async () => {
+  it("a bad name is 400 even without a token and does not build auth dependencies (name validation comes before authentication)", async () => {
     const { app, handled } = build();
     const res = await app.send("GET", "/@acme%2f.hidden");
     expect(res.status).toBe(400);
@@ -129,7 +129,7 @@ describe("auth gate order (INV-4)", () => {
     expect(handled).toEqual([]);
   });
 
-  it("permission이 null인 라우트는 인증 의존성을 만들지 않고 principal null로 통과한다", async () => {
+  it("a route with null permission does not build auth dependencies and passes with a null principal", async () => {
     const { app, handled } = build();
     const res = await app.send("GET", "/-/open");
     expect(res.status).toBe(200);
@@ -138,7 +138,7 @@ describe("auth gate order (INV-4)", () => {
     expect(handled).toEqual(["open"]);
   });
 
-  it("토큰 저장소가 던지면 500으로 닫히고(fail-closed) 컨텍스트·핸들러에 닿지 않으며 본문에 토큰이 없다", async () => {
+  it("if the token store throws, it closes with 500 (fail-closed), does not reach the context or handler, and the body has no token", async () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       const { app, handled } = build({

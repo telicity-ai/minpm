@@ -13,7 +13,7 @@ function name(raw: string): PackageName {
 const acmeUi = name("@acme/ui");
 
 describe("routing", () => {
-  it.each(["@acme%2fui", "@acme%2Fui", "@acme/ui"])("packument 경로 /%s", async (path) => {
+  it.each(["@acme%2fui", "@acme%2Fui", "@acme/ui"])("packument path /%s", async (path) => {
     expect(await probe("GET", `/${path}`)).toEqual({ kind: "route", route: { name: "packument", pkg: acmeUi } });
   });
 
@@ -24,33 +24,33 @@ describe("routing", () => {
     });
   });
 
-  it("같은 경로의 PUT은 publish", async () => {
+  it("PUT on the same path is publish", async () => {
     expect(await probe("PUT", "/@acme%2fui")).toEqual({ kind: "route", route: { name: "publish", pkg: acmeUi } });
   });
 
-  it("버전 메타데이터", async () => {
+  it("version metadata", async () => {
     expect(await probe("GET", "/@acme%2fui/1.0.0")).toEqual({
       kind: "route",
       route: { name: "version", pkg: acmeUi, version: "1.0.0" },
     });
   });
 
-  it("버전의 인코딩된 문자는 한 번만 디코딩한다", async () => {
+  it("decodes encoded characters in the version only once", async () => {
     expect(await probe("GET", "/@acme%2fui/2.0.0%2Bbuild.5")).toMatchObject({
       route: { name: "version", version: "2.0.0+build.5" },
     });
   });
 
   it.each([
-    "/@acme/ui/-/ui-1.0.0.tgz", // npm 표준 형태 (registry.npmjs.org와 같음)
+    "/@acme/ui/-/ui-1.0.0.tgz", // npm's standard form (same as registry.npmjs.org)
     "/@acme%2fui/-/ui-1.0.0.tgz",
-  ])("tarball 경로 %s는 GET과 HEAD를 받는다", async (path) => {
+  ])("tarball path %s accepts GET and HEAD", async (path) => {
     const route = { name: "tarball", pkg: acmeUi, filename: "ui-1.0.0.tgz" };
     expect(await probe("GET", path)).toEqual({ kind: "route", route });
     expect((await send("HEAD", path)).status).toBe(200);
   });
 
-  it("dist-tag 목록·설정·삭제", async () => {
+  it("dist-tag list, set, and delete", async () => {
     expect(await probe("GET", "/-/package/@acme%2fui/dist-tags")).toEqual({
       kind: "route",
       route: { name: "distTags.list", pkg: acmeUi },
@@ -65,8 +65,8 @@ describe("routing", () => {
     });
   });
 
-  describe("npm 이름 규칙", () => {
-    it("예전 규칙으로 허용되던 이름은 조회할 수 있지만 게시할 수 없다", async () => {
+  describe("npm name rules", () => {
+    it("a name allowed by the old rules can be read but not published", async () => {
       expect(await probe("GET", "/JSONStream")).toMatchObject({ kind: "route" });
       expect(await probe("PUT", "/JSONStream")).toMatchObject({
         kind: "bad-request",
@@ -75,42 +75,42 @@ describe("routing", () => {
     });
 
     it.each(["/.hidden", "/_private", "/@acme%2f.dot", "/foo%20bar", "/@acme%2fui%2fextra", "/-foo"])(
-      "%s는 400",
+      "%s is 400",
       async (path) => {
         expect(await probe("GET", path)).toMatchObject({ kind: "bad-request" });
       },
     );
   });
 
-  it("세그먼트를 한 번만 디코딩하므로 %252f는 슬래시가 되지 않는다", async () => {
-    // `foo%2fbar`(리터럴 %)로 디코딩되어 이름 규칙에서 거부된다.
+  it("decodes each segment only once, so %252f does not become a slash", async () => {
+    // Decodes to `foo%2fbar` (a literal %) and is rejected by the name rules.
     expect(await probe("GET", "/foo%252fbar")).toMatchObject({ kind: "bad-request" });
-    // `@acme%2fui`는 scope 세그먼트로만 해석되어 `@acme/ui`가 되지 않는다.
+    // `@acme%2fui` is read only as a scope segment and does not become `@acme/ui`.
     expect(await probe("GET", "/@acme%252fui")).toEqual({ kind: "not-found" });
   });
 
-  it("인코딩된 예약 세그먼트(%2d)도 `-`로 취급한다", async () => {
+  it("an encoded reserved segment (%2d) is also treated as `-`", async () => {
     expect(await probe("GET", "/left-pad/%2d")).toEqual({ kind: "not-found" });
     expect(await probe("GET", "/left-pad/%2d/left-pad-1.0.0.tgz")).toMatchObject({ route: { name: "tarball" } });
   });
 
-  it("잘못된 percent-encoding은 400", async () => {
+  it("bad percent-encoding is 400", async () => {
     expect(await probe("GET", "/%E0%A4%A")).toMatchObject({ kind: "bad-request" });
     expect(await probe("GET", "/left-pad/%zz")).toMatchObject({ kind: "bad-request" });
   });
 
   it.each(["/", "//left-pad", "/left-pad/", "/@acme", "/-/unknown", "/left-pad/-", "/-", "/-/package"])(
-    "%s는 404",
+    "%s is 404",
     async (path) => {
       expect(await probe("GET", path)).toEqual({ kind: "not-found" });
     },
   );
 
-  it("허용되지 않은 메서드는 이름 검증 전에 405", async () => {
+  it("a disallowed method is 405 before name validation", async () => {
     expect(await probe("POST", "/.hidden")).toEqual({ kind: "method-not-allowed", allow: ["GET", "PUT"] });
   });
 
-  it("HEAD는 선언한 라우트(tarball)에만 허용한다", async () => {
+  it("HEAD is allowed only on routes that declare it (tarball)", async () => {
     expect(await probe("HEAD", "/left-pad")).toEqual({ kind: "method-not-allowed", allow: ["GET", "PUT"] });
     expect(await probe("HEAD", "/-/ping")).toEqual({ kind: "method-not-allowed", allow: ["GET"] });
     expect(await probe("POST", "/left-pad/-/left-pad-1.0.0.tgz")).toEqual({
@@ -119,9 +119,9 @@ describe("routing", () => {
     });
   });
 
-  // 직접 만든 라우터는 `__proto__` 같은 메서드 이름이 라우트 객체의 프로토타입 속성을 집어 오지 않게 막아야 했다.
-  // workerd는 표준 HTTP 메서드가 아니면 Request 생성에서 거부하므로 이제 그런 메서드는 라우터에 도달하지 않는다.
-  it.each(["OPTIONS", "PATCH"])("선언하지 않은 표준 메서드 %s는 405", async (method) => {
+  // The hand-rolled router had to stop method names such as `__proto__` from picking up prototype properties of the route object.
+  // workerd rejects a Request whose method is not a standard HTTP method, so those methods no longer reach the router.
+  it.each(["OPTIONS", "PATCH"])("an undeclared standard method %s is 405", async (method) => {
     expect(await probe(method, "/-/ping")).toEqual({ kind: "method-not-allowed", allow: ["GET"] });
     expect(await probe(method, "/left-pad")).toEqual({ kind: "method-not-allowed", allow: ["GET", "PUT"] });
   });

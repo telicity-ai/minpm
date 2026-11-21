@@ -4,6 +4,6 @@
     "lib": ["ES2024"],
     "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"]
   },
-  // vitest.config.ts는 Node에서 실행되므로 Workers 타입 프로그램에 넣지 않는다.
+  // vitest.config.ts runs on Node, so it is not part of the Workers type program.
   "include": ["src", "test", "worker-configuration.d.ts"]
 }

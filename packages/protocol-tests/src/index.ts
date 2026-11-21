@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 
 /**
- * 실제 npm 클라이언트가 보낸 요청/응답을 캡처한 fixture 디렉터리.
- * M0 protocol spike에서 채운다 (§4.1: 경로·Accept·본문은 통합 테스트에서 고정).
+ * Fixture directory of requests and responses captured from a real npm client.
+ * Filled in during the M0 protocol spike (§4.1: path, Accept, and body are fixed in integration tests).
  */
 export const FIXTURES_DIR = new URL("../fixtures/", import.meta.url);
 

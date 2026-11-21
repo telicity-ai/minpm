@@ -11,17 +11,17 @@ const DEFAULT_NOW = new Date("2026-01-01T00:00:00.000Z");
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 interface AuthAppOptions {
-  /** 생략하면 실제 라우트 테이블. 핸들러 도달을 기록하려면 직접 만든 라우트를 넘긴다. */
+  /** Omitted, the real route table. Pass a route you built to record handler reach. */
   routes?: readonly RouteDef[];
-  /** 인증 시계. 만료 경계 테스트에서 고정한다. */
+  /** Authentication clock. Fixed in expiry-boundary tests. */
   now?: Date;
-  /** 인증에 쓸 저장소를 바꾼다(실패 주입). 생략하면 `issueToken()`이 쓰는 in-memory 저장소. */
+  /** Replaces the store used for authentication (failure injection). Omitted, the in-memory store `issueToken()` uses. */
   tokens?: AuthDeps["tokens"];
 }
 
 interface IssueTokenOptions {
   permission: "read" | "publish" | "admin";
-  /** scope 단위 제한. 생략하면 제한 없음. */
+  /** Scope-level restriction. Omitted, no restriction. */
   packageScopes?: string[];
   label?: string | null;
   expiresAt?: Date;
@@ -29,8 +29,8 @@ interface IssueTokenOptions {
 }
 
 /**
- * 실제 인증(`authenticate`)과 권한 게이트를 거치는 앱. 토큰 저장소만 in-memory다.
- * `makeAuth`·`makeContext` 호출을 기록해 INV-4 순서(인증 전에는 패키지 데이터 어댑터를 만들지 않음)를 검사한다.
+ * An app that goes through real authentication (`authenticate`) and the permission gate. Only the token store is in-memory.
+ * Records `makeAuth` and `makeContext` calls to check the INV-4 order (package-data adapters are not built before authentication).
  */
 export function createAuthApp(options: AuthAppOptions = {}) {
   const now = options.now ?? DEFAULT_NOW;

@@ -1,7 +1,7 @@
 /**
- * 임대가 만료된 STAGING 버전을 검사해 복구하거나 FAILED로 바꾼다 (§5.2).
- * blob은 참조 여부를 확인하기 전에 즉시 삭제하지 않는다 (INV-6).
+ * Inspects STAGING versions whose lease has expired and either recovers them or marks them FAILED (§5.2).
+ * Blobs are not deleted immediately before checking whether they are still referenced (INV-6).
  *
- * TODO(M3): MetadataStore에 reconcile용 조회/전이 메서드를 추가한 뒤 구현한다.
+ * TODO(M3): Implement after MetadataStore gains reconcile lookup and transition methods.
  */
 export async function reconcileStaging(_env: Env): Promise<void> {}

@@ -37,7 +37,7 @@ function setup() {
 }
 
 describe("exchangeOidcToken", () => {
-  it("정책에 맞으면 그 패키지 하나에만 쓸 수 있는 15분짜리 publish 토큰을 준다", async () => {
+  it("when the policy matches, issues a 15-minute publish token usable only for that one package", async () => {
     const { deps, policy } = setup();
     const result = await exchangeOidcToken(deps, { pkg: pkgName("@acme/ui"), claims: claims() });
     expect(result).toMatchObject({ ok: true, policyId: policy.id });
@@ -62,7 +62,7 @@ describe("exchangeOidcToken", () => {
     expect(checkAccess(auth.principal, "admin", null)).toBe("forbidden");
   });
 
-  it("다른 패키지의 정책으로는 교환할 수 없다", async () => {
+  it("cannot exchange against another package's policy", async () => {
     const { deps } = setup();
     expect(await exchangeOidcToken(deps, { pkg: pkgName("@acme/other"), claims: claims() })).toEqual({
       ok: false,
@@ -70,14 +70,14 @@ describe("exchangeOidcToken", () => {
     });
   });
 
-  it("정책에 맞지 않으면 policy이고 jti를 쓰지 않는다", async () => {
+  it("a policy mismatch is policy and does not consume the jti", async () => {
     const { deps } = setup();
     const wrong = claims({ workflowRef: "acme/ui/.github/workflows/ci.yml@refs/heads/main" });
     expect(await exchangeOidcToken(deps, { pkg: pkgName("@acme/ui"), claims: wrong })).toEqual({
       ok: false,
       reason: "policy",
     });
-    // 같은 jti로 맞는 정책의 교환이 아직 가능하다 = 앞의 실패가 jti를 소모하지 않았다.
+    // An exchange of the same jti against a matching policy still works, so the earlier failure did not consume the jti.
     const ok = await exchangeOidcToken(deps, {
       pkg: pkgName("@acme/ui"),
       claims: { ...wrong, workflowRef: "acme/ui/.github/workflows/release.yml@refs/heads/main" },
@@ -85,14 +85,14 @@ describe("exchangeOidcToken", () => {
     expect(ok.ok).toBe(true);
   });
 
-  it("self-hosted runner는 정책을 보기 전에 거부한다", async () => {
+  it("a self-hosted runner is rejected before policies are consulted", async () => {
     const { deps } = setup();
     expect(
       await exchangeOidcToken(deps, { pkg: pkgName("@acme/ui"), claims: claims({ runnerEnvironment: "self-hosted" }) }),
     ).toEqual({ ok: false, reason: "runner" });
   });
 
-  it("같은 JWT(jti)는 두 번 교환할 수 없다", async () => {
+  it("the same JWT (jti) cannot be exchanged twice", async () => {
     const { deps } = setup();
     const once = claims();
     expect((await exchangeOidcToken(deps, { pkg: pkgName("@acme/ui"), claims: once })).ok).toBe(true);
@@ -102,7 +102,7 @@ describe("exchangeOidcToken", () => {
     });
   });
 
-  it("정책 여러 개 중 하나만 맞아도 교환한다", async () => {
+  it("exchanges when only one of several policies matches", async () => {
     const { deps } = setup();
     const second = deps.tokens.addTrustedPublisher({
       packageName: "@acme/ui",

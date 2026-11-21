@@ -19,7 +19,7 @@ const PERMISSIONS: Permission[] = ["read", "publish", "admin"];
 
 type TokenRecord = Parameters<typeof insertTokenSql>[0];
 
-/** 명령이 바깥 세계에 닿는 지점을 모았다. 테스트는 가짜를 주입하고, 실제 실행은 `defaultDeps`를 쓴다. */
+/** Where the command touches the outside world. Tests inject fakes; a real run uses `defaultDeps`. */
 export interface TokenCommandDeps {
   runWrangler: RunWrangler;
   generateToken: typeof generateToken;
@@ -60,7 +60,7 @@ interface RevokeOptions extends TargetOptions {
   subject?: string;
 }
 
-/** 오류를 `minpm token <name>: 메시지`로 출력하고 종료 코드 1로 바꾼다. 토큰 원문은 이 경로에 들어오지 않는다. */
+/** Prints errors as `minpm token <name>: message` and turns them into exit code 1. Token plaintext never enters this path. */
 async function guarded(name: string, deps: TokenCommandDeps, body: () => Promise<number>): Promise<number> {
   try {
     return await body();
@@ -74,7 +74,7 @@ async function readPepper(options: CreateOptions, deps: TokenCommandDeps): Promi
   let pepper: string | undefined;
   if (options.pepperFile !== undefined) {
     try {
-      // 파일 끝의 줄바꿈 하나만 제거한다(편집기가 붙인 것). 그 밖의 공백은 pepper의 일부다.
+      // Strip only one trailing newline (what an editor appends). Any other whitespace is part of the pepper.
       pepper = (await deps.readFile(options.pepperFile)).replace(/\r?\n$/, "");
     } catch {
       throw new CliError(`Cannot read the pepper file: ${options.pepperFile}`);
@@ -87,7 +87,7 @@ async function readPepper(options: CreateOptions, deps: TokenCommandDeps): Promi
   return pepper;
 }
 
-/** 빈 문자열(공백만 포함)은 거부한다. 값이 있으면 trim한 것을 쓴다. */
+/** Rejects an empty string (including whitespace-only). A present value is used after trim. */
 function parseSubject(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
   const subject = value.trim();
@@ -106,13 +106,13 @@ function parseExpiresIn(value: string | undefined): number | undefined {
 
 function parseScopes(scopes: string[] | undefined): string[] | null {
   if (scopes === undefined) return null;
-  // 이름 형태(@, /) 검증은 registry-core 몫인데 공개 API에 scope 형식 검증 함수가 없어 빈 값 거부와 중복 제거만 한다.
+  // Name shape (@, /) validation belongs to registry-core, but the public API has no scope-format check, so only reject empty values and dedupe.
   const cleaned = scopes.map((s) => s.trim());
   if (cleaned.length === 0 || cleaned.some((s) => s === "")) throw new CliError("--scope values must not be empty.");
   return [...new Set(cleaned)];
 }
 
-/** 토큰을 로컬에서 만들고 해시만 D1에 쓴다. 원문은 D1 쓰기가 성공한 뒤에만 stdout에 한 줄로 낸다. */
+/** Creates the token locally and writes only the hash to D1. The plaintext is printed as one stdout line, and only after the D1 write succeeds. */
 export async function createToken(options: CreateOptions, deps: TokenCommandDeps): Promise<number> {
   return guarded("create", deps, async () => {
     const target = targetOf(options);
@@ -144,9 +144,9 @@ export async function createToken(options: CreateOptions, deps: TokenCommandDeps
     try {
       await executeD1(deps.runWrangler, target, sql);
     } catch (error) {
-      // 프로세스를 시작하지 못했다면 아무것도 쓰이지 않았으므로 안내 없이 그대로 알린다.
+      // If the process never started, nothing was written, so report it as-is with no extra guidance.
       if (error instanceof WranglerNotStartedError) throw error;
-      // wrangler를 부른 뒤의 실패는 행이 이미 쓰였을 수 있다. 원문은 내지 않고 확인·회수 방법을 알린다.
+      // A failure after calling wrangler may mean the row was already written. Do not print the plaintext; say how to check and revoke.
       const reason = error instanceof Error ? error.message : String(error);
       throw new CliError(
         `${reason}\nThe token row ${generated.publicId} may have been written. Check with \`minpm token list\` and, if it exists, revoke it with \`minpm token revoke ${generated.publicId}\`.`,
@@ -180,8 +180,8 @@ function dateOf(value: unknown): Date | null {
 }
 
 /**
- * 패키지 제한 열. `all`은 `*`, `listed`는 scope(`@acme`)와 패키지(`@acme/ui`)를 이어서 보여 주고 비어 있으면 `(none)`이다.
- * `grants_json`은 `listTokensSql`이 만든 `[["scope","@acme"],["package","@acme/ui"]]` 형태다. 형태가 다르면 `?`.
+ * Package-restriction column. `all` is `*`; `listed` joins scopes (`@acme`) and packages (`@acme/ui`), or `(none)` when empty.
+ * `grants_json` is the `[["scope","@acme"],["package","@acme/ui"]]` shape produced by `listTokensSql`. A different shape is `?`.
  */
 function scopesCell(access: unknown, grantsJson: unknown): string {
   if (access === "all") return "*";
@@ -202,7 +202,7 @@ function scopesCell(access: unknown, grantsJson: unknown): string {
   }
 }
 
-/** 해시가 아닌 알려진 열만 골라 표로 낸다. */
+/** Renders a table of the known non-hash columns only. */
 export async function listTokens(options: TargetOptions, deps: TokenCommandDeps): Promise<number> {
   return guarded("list", deps, async () => {
     const target = targetOf(options);
@@ -242,7 +242,7 @@ export async function listTokens(options: TargetOptions, deps: TokenCommandDeps)
   });
 }
 
-/** 회수 SQL은 `RETURNING public_id`라 회수된 행이 `results`에 돌아온다(local·remote 동일). 그 행의 id를 모은다. */
+/** Revoke SQL uses `RETURNING public_id`, so revoked rows come back in `results` (local and remote alike). Collect those ids. */
 function revokedIds(results: Awaited<ReturnType<typeof executeD1>>): string[] {
   return (results[0]?.results ?? []).map((row) => {
     if (typeof row.public_id !== "string")
@@ -259,7 +259,7 @@ export async function revokeTokens(options: RevokeOptions, deps: TokenCommandDep
     const hasSubject = subject !== undefined;
     if (hasId === hasSubject) throw new CliError("Give exactly one of <id> or --subject <subject>.");
     const now = deps.now();
-    // SQL은 token-sql이 만든 그대로 실행한다. CLI는 덧붙이거나 고치지 않는다.
+    // Run the SQL exactly as token-sql built it. The CLI does not append to it or rewrite it.
     const sql = buildSql(() =>
       hasId ? revokeTokenSql(options.id as string, now) : revokeTokensBySubjectSql(subject as string, now),
     );
@@ -275,8 +275,8 @@ export async function revokeTokens(options: RevokeOptions, deps: TokenCommandDep
 }
 
 /**
- * 토큰 발급·조회·회수 (§6.1). `npm login` 웹 플로우 대신 이 명령으로 토큰을 발급한다 (§6.2).
- * 토큰 원문은 발급 시 한 번만 출력하고 D1에는 keyed hash만 저장한다. D1에는 `wrangler d1 execute`로 쓴다.
+ * Issues, lists, and revokes tokens (§6.1). This command issues tokens instead of the `npm login` web flow (§6.2).
+ * The token plaintext is printed once at issue time, and only a keyed hash is stored in D1. D1 is written with `wrangler d1 execute`.
  */
 export function registerToken(program: Command, deps: TokenCommandDeps = defaultDeps): void {
   const token = program.command("token").description("Issue, list and revoke registry tokens");

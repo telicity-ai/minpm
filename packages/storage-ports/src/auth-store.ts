@@ -1,120 +1,120 @@
 /**
- * 인증 상태 계약 (ADR-06 §2, §6, ADR-07). 토큰 조회·발급, `minpm login`의 일회용 code, CI OIDC 교환의 신뢰 정책과 `jti`를 다룬다.
- * 패키지 데이터(BlobStore, MetadataStore)에는 닿지 않는다 (INV-4). Bearer 인증과 auth 엔드포인트는 이 포트만 받는다.
+ * Auth-state contract (ADR-06 §2, §6, ADR-07). Covers token lookup and issue, the one-time code for `minpm login`, and CI OIDC trust policy plus `jti`.
+ * Does not touch package data (BlobStore, MetadataStore) (INV-4). Bearer auth and auth endpoints receive only this port.
  *
- * 운영자 CLI(`minpm token ...`)는 이 포트를 거치지 않고 D1에 직접 쓴다(`@minpm/metadata-d1/token-sql`).
- * 이 계약은 `@minpm/protocol-tests/contract`의 `authStoreContract`가 검증한다.
+ * The operator CLI (`minpm token ...`) writes D1 directly and does not go through this port (`@minpm/metadata-d1/token-sql`).
+ * This contract is verified by `authStoreContract` in `@minpm/protocol-tests/contract`.
  */
 export interface AuthStore {
-  /** 공개 식별자로 한 번에 찾는다 (§6.1의 "prefix 조회"). 없으면 null. 만료·회수 여부는 호출자가 판정한다. */
+  /** Looks up by public id in one query (§6.1 "prefix lookup"). Null if missing. The caller decides expiry and revocation. */
   findTokenByPublicId(publicId: string): Promise<TokenRecord | null>;
 
-  /** 새 토큰을 기록한다. 같은 `publicId`가 이미 있으면 던진다(덮어쓰지 않는다). */
+  /** Records a new token. Throws if `publicId` already exists (does not overwrite). */
   insertToken(record: TokenRecord): Promise<void>;
 
   /**
-   * 일회용 code를 기록한다. 같은 `codeHash`가 이미 있으면 던진다.
-   * 구현은 `record.createdAt` 시점에 이미 만료된 code를 함께 지워도 된다(정리).
+   * Records a one-time code. Throws if `codeHash` already exists.
+   * An implementation may also delete codes already expired at `record.createdAt` (cleanup).
    */
   saveAuthCode(record: AuthCodeRecord): Promise<void>;
 
   /**
-   * code를 꺼내면서 지운다. 같은 code에 대해 동시에 불러도 레코드를 받는 호출은 하나뿐이다(한 번만 쓸 수 있다).
-   * 없거나 이미 꺼낸 code면 null. 만료 여부는 호출자가 판정한다.
+   * Takes a code and deletes it. Concurrent takes of the same code yield the record to only one caller (single use).
+   * Null if missing or already taken. The caller decides expiry.
    */
   takeAuthCode(codeHash: string): Promise<AuthCodeRecord | null>;
 
-  /** 이 패키지의 신뢰 정책(ADR-07 §4)을 모두 돌려준다. 없으면 빈 배열. 운영자 CLI(`minpm trust ...`)가 D1에 직접 쓴다. */
+  /** Returns every trust policy for this package (ADR-07 §4). Empty array if none. The operator CLI (`minpm trust ...`) writes D1 directly. */
   findTrustedPublishers(packageName: string): Promise<TrustedPublisherRecord[]>;
 
   /**
-   * OIDC JWT의 `(issuer, jti)`를 한 번만 쓰게 한다 (ADR-07 §6). 처음이면 기록하고 true, 이미 있으면 false.
-   * 같은 값으로 동시에 불러도 true를 받는 호출은 하나뿐이다. 구현은 `usedAt` 시점에 만료된 기록을 함께 지워도 된다(정리).
+   * Marks an OIDC JWT `(issuer, jti)` as used once (ADR-07 §6). Records and returns true the first time, false if already present.
+   * Concurrent calls with the same value yield true to only one caller. An implementation may also delete records expired at `usedAt` (cleanup).
    */
   useOidcJti(record: OidcJtiRecord): Promise<boolean>;
 
-  /** `issued_via`가 `oidc`이고 `expiresBefore` 이전에 만료된 토큰을 지운다 (ADR-07 §9). 지운 개수를 돌려준다. */
+  /** Deletes tokens with `issued_via` `oidc` that expired before `expiresBefore` (ADR-07 §9). Returns the number deleted. */
   purgeExpiredOidcTokens(expiresBefore: Date): Promise<number>;
 }
 
 export type TokenPermission = "read" | "publish" | "admin";
 
-/** 발급 경로 (ADR-06 §4). `web`은 브라우저 승인 화면을 거친 `minpm login`이다. */
+/** How the token was issued (ADR-06 §4). `web` is `minpm login` after the browser approval screen. */
 export type TokenIssuedVia = "cli" | "web" | "device" | "oidc";
 
 export interface TokenRecord {
-  /** 토큰 원문 `minpm_<publicId>_<secret>`의 공개 식별자. 로그에는 이것만 남긴다. */
+  /** Public id from the token plaintext `minpm_<publicId>_<secret>`. Logs keep only this. */
   publicId: string;
-  /** `HMAC-SHA256(TOKEN_PEPPER, secret)`의 hex. 원문은 저장하지 않는다 (§6.1). */
+  /** Hex of `HMAC-SHA256(TOKEN_PEPPER, secret)`. Plaintext is not stored (§6.1). */
   tokenHash: string;
   label: string | null;
-  /** 발급 주체 (Access 이메일, OIDC sub, CLI 운영자 라벨). */
+  /** Issuer subject (Access email, OIDC sub, or CLI operator label). */
   subject: string | null;
   issuedVia: TokenIssuedVia;
   permission: TokenPermission;
   /**
-   * 접근할 수 있는 패키지 (ADR-07 §5). null이면 제한 없음(D1 `package_access = 'all'`).
-   * 값이 있으면 그 목록에 든 것만 허용한다. 두 목록이 모두 비면 아무 패키지도 허용하지 않는다.
+   * Packages this token may access (ADR-07 §5). Null means unrestricted (D1 `package_access = 'all'`).
+   * A value allows only what is in those lists. Both lists empty allows no packages.
    */
   grants: TokenGrants | null;
   createdAt: Date;
-  /** 만료 없는 토큰은 없다 (ADR-06 §4). */
+  /** Every token expires (ADR-06 §4). */
   expiresAt: Date;
   revokedAt: Date | null;
 }
 
-/** `minpm login`(loopback + PKCE)의 일회용 code (ADR-06 §3). code 원문은 담지 않는다. */
+/** One-time code for `minpm login` (loopback + PKCE) (ADR-06 §3). Does not hold the code plaintext. */
 export interface AuthCodeRecord {
-  /** code 원문의 SHA-256 hex. 조회 키다. */
+  /** SHA-256 hex of the code plaintext. The lookup key. */
   codeHash: string;
   /** base64url(SHA-256(code_verifier)). */
   codeChallenge: string;
-  /** 승인 때의 `redirect_uri`. 교환 요청의 값과 같아야 한다. */
+  /** `redirect_uri` at approval time. The exchange request must send the same value. */
   redirectUri: string;
-  /** 승인한 사람(Access 이메일). 발급할 토큰의 subject다. */
+  /** Approver (Access email). Subject of the token to issue. */
   subject: string;
-  /** 발급할 토큰의 권한. 셀프 발급은 `read`다 (ADR-06 §5). */
+  /** Permission of the token to issue. Self-issue is `read` (ADR-06 §5). */
   permission: TokenPermission;
   createdAt: Date;
   expiresAt: Date;
 }
 
-/** 토큰이 접근할 수 있는 패키지 목록. 구현은 각 목록을 중복 없이 정렬해 돌려준다. */
+/** Packages a token may access. Implementations return each list sorted and deduplicated. */
 export interface TokenGrants {
-  /** `@acme` 형태. 이 scope의 모든 패키지를 허용한다. */
+  /** Form `@acme`. Allows every package in this scope. */
   scopes: string[];
-  /** `@acme/ui` 형태의 전체 이름. 그 패키지 하나를 허용한다. */
+  /** Full name of the form `@acme/ui`. Allows that one package. */
   packages: string[];
 }
 
-/** 신뢰 정책을 둘 수 있는 CI provider (ADR-07 §3). */
+/** CI provider a trust policy may name (ADR-07 §3). */
 export type TrustedPublisherProvider = "github";
 
 /**
- * CI OIDC 교환의 신뢰 정책 (ADR-07 §4). npmjs.com의 trusted publisher와 같은 모양이다.
- * 모든 값은 대소문자를 구분해 정확히 비교한다.
+ * Trust policy for a CI OIDC exchange (ADR-07 §4). Same shape as an npmjs.com trusted publisher.
+ * Every value is compared exactly, case-sensitively.
  */
 export interface TrustedPublisherRecord {
   id: number;
-  /** `@acme/ui` 형태의 전체 이름 */
+  /** Full name of the form `@acme/ui` */
   packageName: string;
   provider: TrustedPublisherProvider;
-  /** GitHub organization 또는 user */
+  /** GitHub organization or user */
   owner: string;
-  /** owner를 뺀 저장소 이름 */
+  /** Repository name without the owner */
   repository: string;
-  /** `.github/workflows/` 아래의 workflow 파일 이름 (`release.yml`) */
+  /** Workflow file name under `.github/workflows/` (`release.yml`) */
   workflow: string;
-  /** null이면 environment를 검사하지 않는다. */
+  /** Null means the environment is not checked. */
   environment: string | null;
   createdAt: Date;
 }
 
-/** 교환에 쓴 OIDC JWT의 `jti` (ADR-07 §6). JWT 원문은 담지 않는다. */
+/** `jti` of the OIDC JWT used in an exchange (ADR-07 §6). Does not hold the JWT plaintext. */
 export interface OidcJtiRecord {
   issuer: string;
   jti: string;
-  /** JWT의 `exp`. 이 시각이 지나면 기록을 지워도 된다(그 JWT는 이미 만료라 교환할 수 없다). */
+  /** JWT `exp`. The record may be deleted after this time (that JWT is already expired and cannot be exchanged). */
   expiresAt: Date;
   usedAt: Date;
 }

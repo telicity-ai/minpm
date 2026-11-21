@@ -25,12 +25,12 @@ async function readText(stream: ReadableStream<Uint8Array>): Promise<string> {
   return new Response(stream).text();
 }
 
-// 어댑터가 기대는 R2 바인딩(Miniflare) 동작. 달라지면 어댑터를 다시 검토해야 한다.
-// - 조건부 put(etagDoesNotMatch "*")은 기존 키에서 예외 없이 null이고 기존 객체를 보존한다.
-// - sha512 옵션은 올바른 값이면 수락되고 checksums에 기록되며, 불일치하면 거부된다.
-// - httpEtag는 etag를 따옴표로 감싼 값이다.
-describe("어댑터가 의존하는 R2 바인딩 동작", () => {
-  it("이미 있는 키에 onlyIf etagDoesNotMatch '*' put은 예외 없이 null이고 기존 객체는 그대로다", async () => {
+// R2 binding (Miniflare) behavior the adapter relies on. If it changes, the adapter needs another look.
+// - A conditional put (etagDoesNotMatch "*") is null with no exception on an existing key and keeps the existing object.
+// - A correct sha512 option is accepted and recorded in checksums; a mismatch is rejected.
+// - httpEtag is the etag wrapped in quotes.
+describe("R2 binding behavior the adapter depends on", () => {
+  it("onlyIf etagDoesNotMatch '*' put on an existing key is null with no exception and leaves the object as it was", async () => {
     const key = uniqueKey();
     expect(await env.BLOBS.put(key, encode("first"), { onlyIf: { etagDoesNotMatch: "*" } })).not.toBeNull();
     const second = await env.BLOBS.put(key, encode("second"), { onlyIf: { etagDoesNotMatch: "*" } });
@@ -38,13 +38,13 @@ describe("어댑터가 의존하는 R2 바인딩 동작", () => {
     expect(await (await env.BLOBS.get(key))?.text()).toBe("first");
   });
 
-  it("sha512가 본문과 다르면 put이 거부되고 아무것도 기록되지 않는다 (저장소 쪽 두 번째 방어가 실제로 강제된다)", async () => {
+  it("put is rejected and nothing is written when sha512 does not match the body (the storage-side second check is actually enforced)", async () => {
     const key = uniqueKey();
     await expect(env.BLOBS.put(key, encode("body"), { sha512: await digestOf(encode("other")) })).rejects.toThrow();
     expect(await env.BLOBS.head(key)).toBeNull();
   });
 
-  it("올바른 sha512(ArrayBuffer)는 성공하고 head의 checksums에 기록된다", async () => {
+  it("a correct sha512 (ArrayBuffer) succeeds and is recorded in head checksums", async () => {
     const key = uniqueKey();
     const bytes = encode("body");
     const digest = await digestOf(bytes);
@@ -54,7 +54,7 @@ describe("어댑터가 의존하는 R2 바인딩 동작", () => {
     expect(head?.checksums.toJSON().sha512).toBe(hex);
   });
 
-  it("httpEtag는 etag를 따옴표로 감싼 값이다", async () => {
+  it("httpEtag is the etag wrapped in quotes", async () => {
     const key = uniqueKey();
     const object = await env.BLOBS.put(key, encode("body"));
     expect(object?.httpEtag).toBe(`"${object?.etag}"`);
@@ -64,21 +64,21 @@ describe("어댑터가 의존하는 R2 바인딩 동작", () => {
 describe("R2BindingBlobStore", () => {
   const store = () => new R2BindingBlobStore(env.BLOBS);
 
-  it("무결성 값을 R2 customMetadata에 기록한다", async () => {
+  it("records the integrity value in R2 customMetadata", async () => {
     const key = uniqueKey();
     const { bytes, attrs } = await sample("metadata");
     await store().putIfAbsent(key, bytes, attrs);
     expect((await env.BLOBS.head(key))?.customMetadata).toEqual({ integrity: attrs.integrity });
   });
 
-  it("contentType을 httpMetadata에 기록한다", async () => {
+  it("records contentType in httpMetadata", async () => {
     const key = uniqueKey();
     const { bytes, attrs } = await sample("typed", "application/gzip");
     await store().putIfAbsent(key, bytes, attrs);
     expect((await env.BLOBS.head(key))?.httpMetadata?.contentType).toBe("application/gzip");
   });
 
-  it("etag는 HTTP 헤더에 그대로 쓸 수 있는 따옴표 형식이다", async () => {
+  it("etag is a quoted form that can be used as an HTTP header as-is", async () => {
     const key = uniqueKey();
     const { bytes, attrs } = await sample("etag");
     const result = await store().putIfAbsent(key, bytes, attrs);
@@ -86,7 +86,7 @@ describe("R2BindingBlobStore", () => {
     expect((await store().head(key))?.etag).toBe(result.head.etag);
   });
 
-  it("잘못된 입력은 키가 이미 있을 때도 기존 객체를 건드리지 않고 BlobIntegrityError를 던진다", async () => {
+  it("bad input throws BlobIntegrityError without touching the existing object, even when the key already exists", async () => {
     const key = uniqueKey();
     const first = await sample("first");
     await store().putIfAbsent(key, first.bytes, first.attrs);
@@ -97,7 +97,7 @@ describe("R2BindingBlobStore", () => {
     expect((await store().head(key))?.integrity).toBe(first.attrs.integrity);
   });
 
-  it("객체 크기를 넘는 범위는 끝까지로 줄어든다", async () => {
+  it("a range past the object size shrinks to the end", async () => {
     const key = uniqueKey();
     const { bytes, attrs } = await sample("0123456789");
     await store().putIfAbsent(key, bytes, attrs);
@@ -111,7 +111,7 @@ describe("R2BindingBlobStore", () => {
     expect(await readText((suffix as NonNullable<typeof suffix>).body)).toBe("0123456789");
   });
 
-  it("offset이 크기 이상이면 길이 0의 빈 본문을 돌려준다", async () => {
+  it("an offset at or past the size returns an empty body of length 0", async () => {
     const key = uniqueKey();
     const { bytes, attrs } = await sample("0123456789");
     await store().putIfAbsent(key, bytes, attrs);
@@ -122,11 +122,11 @@ describe("R2BindingBlobStore", () => {
     }
   });
 
-  it("없는 키의 범위 get은 null", async () => {
+  it("a ranged get of a missing key is null", async () => {
     expect(await store().get(uniqueKey(), { offset: 0, length: 4 })).toBeNull();
   });
 
-  it("범위 없는 get은 range 필드를 넣지 않는다", async () => {
+  it("a get with no range does not set a range field", async () => {
     const key = uniqueKey();
     const { bytes, attrs } = await sample("whole");
     await store().putIfAbsent(key, bytes, attrs);
@@ -135,7 +135,7 @@ describe("R2BindingBlobStore", () => {
     expect(blob).not.toHaveProperty("range");
   });
 
-  it("길이 0 범위는 빈 본문과 길이 0의 range를 돌려준다", async () => {
+  it("a zero-length range returns an empty body and a range of length 0", async () => {
     const key = uniqueKey();
     const { bytes, attrs } = await sample("0123456789");
     await store().putIfAbsent(key, bytes, attrs);
@@ -149,7 +149,7 @@ describe("R2BindingBlobStore", () => {
     expect(await readText((zeroSuffix as NonNullable<typeof zeroSuffix>).body)).toBe("");
   });
 
-  it("0바이트 객체도 저장하고 읽는다", async () => {
+  it("stores and reads a 0-byte object too", async () => {
     const key = uniqueKey();
     const { bytes, attrs } = await sample("");
     const result = await store().putIfAbsent(key, bytes, attrs);

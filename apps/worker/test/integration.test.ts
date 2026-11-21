@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 import { buildPublishBody, buildTarball, sha1Hex, sha512Integrity } from "./support/publish-fixture.ts";
 
 /**
- * F1~F6을 이어 붙인 통합 테스트. 실제 worker entry(`exports.default.fetch`)와
- * 실제 D1AuthStore·D1MetadataStore·R2BindingBlobStore(src/deps.ts)로 돈다. 인메모리 대체물은 쓰지 않는다.
- * D1/R2 상태는 테스트 간에 공유되므로 scope·토큰은 테스트마다 고유하게 만든다.
+ * Integration test that chains F1–F6. Runs through the real worker entry (`exports.default.fetch`) and
+ * the real D1AuthStore, D1MetadataStore, and R2BindingBlobStore (src/deps.ts). Does not use in-memory stand-ins.
+ * D1/R2 state is shared across tests, so each test makes its scope and token unique.
  */
 
 const BASE = "https://registry.test";
@@ -26,7 +26,7 @@ interface SeedOptions {
   label?: string;
 }
 
-/** 운영자 CLI가 하는 일과 같다: 토큰을 만들고 insertTokenSql을 D1에 실행한다. */
+/** Does what the operator CLI does: creates a token and runs insertTokenSql against D1. */
 async function seedToken(options: SeedOptions = {}) {
   const generated = await generateToken(options.pepper ?? env.TOKEN_PEPPER);
   const permission = options.permission ?? "publish";
@@ -68,7 +68,7 @@ function publish(path: string, body: unknown, token?: string): Promise<Response>
   });
 }
 
-/** `@scope/name`을 npm이 보내는 `@scope%2fname` 경로로 바꾼다. */
+/** Turns `@scope/name` into the `@scope%2fname` path npm sends. */
 const encodedPath = (name: string) => `/${name.replace("/", "%2f")}`;
 
 function expectUnauthorized(res: Response) {
@@ -76,27 +76,27 @@ function expectUnauthorized(res: Response) {
   expect(res.headers.get("www-authenticate")).toMatch(/^Bearer/);
 }
 
-describe("환경", () => {
-  it("TOKEN_PEPPER가 비어 있지 않은 값으로 주입된다", () => {
+describe("environment", () => {
+  it("TOKEN_PEPPER is injected as a non-empty value", () => {
     expect(typeof env.TOKEN_PEPPER).toBe("string");
     expect(env.TOKEN_PEPPER.length).toBeGreaterThan(0);
   });
 });
 
-describe("인증: 실제 D1 토큰 행", () => {
-  it("유효한 토큰으로 whoami는 200이고 username은 label이다", async () => {
+describe("authentication: real D1 token rows", () => {
+  it("whoami is 200 with a valid token and username is the label", async () => {
     const { token, label } = await seedToken({ permission: "read" });
     const res = await call("/-/whoami", { token });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ username: label });
   });
 
-  it("만료된 토큰은 401", async () => {
+  it("an expired token is 401", async () => {
     const { token } = await seedToken({ expiresAt: new Date(Date.now() - DAY) });
     expectUnauthorized(await call("/-/whoami", { token }));
   });
 
-  it("revokeTokenSql로 회수하면 200이던 토큰이 401이 된다", async () => {
+  it("revoking with revokeTokenSql turns a token that was 200 into 401", async () => {
     const { token, publicId } = await seedToken();
     expect((await call("/-/whoami", { token })).status).toBe(200);
     const revoked = await env.DB.prepare(revokeTokenSql(publicId, new Date())).all<{ public_id: string }>();
@@ -104,17 +104,17 @@ describe("인증: 실제 D1 토큰 행", () => {
     expectUnauthorized(await call("/-/whoami", { token }));
   });
 
-  it("다른 pepper로 만든 토큰(해시 불일치)은 401", async () => {
+  it("a token made with a different pepper (hash mismatch) is 401", async () => {
     const { token } = await seedToken({ pepper: `other-${crypto.randomUUID()}` });
     expectUnauthorized(await call("/-/whoami", { token }));
   });
 
-  it("D1에 없는 public id는 401", async () => {
+  it("a public id that is not in D1 is 401", async () => {
     const { token } = await generateToken(env.TOKEN_PEPPER);
     expectUnauthorized(await call("/-/whoami", { token }));
   });
 
-  it("read 토큰으로 PUT하면 403", async () => {
+  it("PUT with a read token is 403", async () => {
     const scope = uniqueScope();
     const name = `${scope}/ui`;
     const { token } = await seedToken({ permission: "read" });
@@ -123,7 +123,7 @@ describe("인증: 실제 D1 토큰 행", () => {
     expect(res.status).toBe(403);
   });
 
-  it("packageScopes 제한 토큰은 다른 scope 패키지에 403, 자기 scope에는 200", async () => {
+  it("a token limited by packageScopes is 403 on another scope and 200 on its own", async () => {
     const own = uniqueScope();
     const other = uniqueScope();
     const { token } = await seedToken({ permission: "publish", packageScopes: [own] });
@@ -146,8 +146,8 @@ describe("인증: 실제 D1 토큰 행", () => {
   });
 });
 
-describe("publish -> read 왕복", () => {
-  it("게시한 패키지가 packument, 축약 packument, manifest, tarball로 같은 바이트·해시로 돌아온다", async () => {
+describe("publish -> read round trip", () => {
+  it("a published package comes back as packument, abbreviated packument, manifest, and tarball with the same bytes and hashes", async () => {
     const scope = uniqueScope();
     const name = `${scope}/ui`;
     const version = "1.0.0";
@@ -186,7 +186,7 @@ describe("publish -> read 왕복", () => {
     expect(manifestBody).toMatchObject({ name, version });
     expect(manifestBody.dist).toMatchObject({ integrity, shasum, tarball: tarballUrl });
 
-    // dist.tarball을 그대로 GET
+    // GET dist.tarball as-is
     const tgz = await call(new URL(manifestBody.dist.tarball as string).pathname, { token });
     expect(tgz.status).toBe(200);
     expect(tgz.headers.get("cache-control")).toBe("private, no-store");
@@ -195,7 +195,7 @@ describe("publish -> read 왕복", () => {
     expect(tgz.headers.get("content-length")).toBe(String(tarball.byteLength));
   });
 
-  it("Range 요청은 206과 Content-Range, 해당 바이트를 돌려준다", async () => {
+  it("a Range request returns 206, Content-Range, and those bytes", async () => {
     const scope = uniqueScope();
     const name = `${scope}/range`;
     const { token } = await seedToken();
@@ -209,7 +209,7 @@ describe("publish -> read 왕복", () => {
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(tarball.slice(2, 10));
   });
 
-  it("같은 버전 재게시는 409, 다른 버전을 게시하면 packument에 두 버전이 있다", async () => {
+  it("republishing the same version is 409, and publishing another version puts both versions on the packument", async () => {
     const scope = uniqueScope();
     const name = `${scope}/multi`;
     const { token } = await seedToken();
@@ -228,7 +228,7 @@ describe("publish -> read 왕복", () => {
     expect(body["dist-tags"].latest).toBe("1.1.0");
   });
 
-  it("토큰 없이 packument와 tarball은 401이고 private, no-store", async () => {
+  it("packument and tarball without a token are 401 and private, no-store", async () => {
     const scope = uniqueScope();
     const name = `${scope}/anon`;
     const { token } = await seedToken();
@@ -242,7 +242,7 @@ describe("publish -> read 왕복", () => {
     }
   });
 
-  it("인코딩되지 않은 /@scope/name 경로로도 조회된다", async () => {
+  it("can also be read through the unencoded /@scope/name path", async () => {
     const scope = uniqueScope();
     const name = `${scope}/plain`;
     const { token } = await seedToken();

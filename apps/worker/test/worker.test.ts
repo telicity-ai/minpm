@@ -6,7 +6,7 @@ import { createAuthApp } from "./support/auth-fixture.ts";
 const BASE = "https://registry.test";
 
 describe("worker", () => {
-  it("GET /-/ping은 인증 없이 200과 JSON을 돌려준다", async () => {
+  it("GET /-/ping returns 200 and JSON without authentication", async () => {
     const res = await exports.default.fetch(`${BASE}/-/ping`);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
@@ -19,39 +19,39 @@ describe("worker", () => {
     ["PUT", "/@acme%2fui"],
     ["GET", "/-/package/@acme%2fui/dist-tags"],
     ["GET", "/-/whoami"],
-  ])("토큰이 없으면 보호 라우트 %s %s는 401", async (method, path) => {
+  ])("protected route %s %s is 401 without a token", async (method, path) => {
     const res = await exports.default.fetch(`${BASE}${path}`, { method });
     expect(res.status).toBe(401);
     expect(res.headers.get("www-authenticate")).toMatch(/^Bearer/);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
   });
 
-  it.each(["Bearer not-a-token", "Basic abc"])("형식이 틀린 Authorization(%s)은 401", async (authorization) => {
+  it.each(["Bearer not-a-token", "Basic abc"])("a malformed Authorization (%s) is 401", async (authorization) => {
     const res = await exports.default.fetch(`${BASE}/-/whoami`, { headers: { authorization } });
     expect(res.status).toBe(401);
     expect(res.headers.get("www-authenticate")).toMatch(/^Bearer/);
   });
 
-  it("npm 이름 규칙에 맞지 않는 이름은 토큰 없이도 400", async () => {
+  it("a name that fails npm name rules is 400 even without a token", async () => {
     const res = await exports.default.fetch(`${BASE}/@acme%2f.hidden`);
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: expect.stringMatching(/invalid package name/) });
   });
 
-  it("알 수 없는 경로는 404", async () => {
+  it("an unknown path is 404", async () => {
     const res = await exports.default.fetch(`${BASE}/-/v1/search`);
     expect(res.status).toBe(404);
   });
 
-  it("허용되지 않은 메서드는 405와 Allow 헤더", async () => {
+  it("a disallowed method is 405 with an Allow header", async () => {
     const res = await exports.default.fetch(`${BASE}/-/ping`, { method: "POST" });
     expect(res.status).toBe(405);
     expect(res.headers.get("allow")).toBe("GET");
   });
 });
 
-describe("실제 라우트 테이블의 인증 게이트", () => {
-  it("read 토큰으로 publish하면 403", async () => {
+describe("auth gate on the real route table", () => {
+  it("publish with a read token is 403", async () => {
     const app = createAuthApp();
     const { token } = await app.issueToken({ permission: "read" });
     const res = await app.send("PUT", "/@acme%2fui", { token });
@@ -59,7 +59,7 @@ describe("실제 라우트 테이블의 인증 게이트", () => {
     expect(app.contexts).toEqual([]);
   });
 
-  it("유효한 토큰으로 GET /-/whoami는 200", async () => {
+  it("GET /-/whoami is 200 with a valid token", async () => {
     const app = createAuthApp();
     const { token } = await app.issueToken({ permission: "read", label: "ci" });
     const res = await app.send("GET", "/-/whoami", { token });
@@ -71,13 +71,13 @@ describe("실제 라우트 테이블의 인증 게이트", () => {
 describe("REGISTRY_URL", () => {
   const withRegistryUrl = (url: string): Env => ({ ...env, REGISTRY_URL: url });
 
-  it("하위 경로를 지정하면 그 아래에서만 응답한다", async () => {
+  it("with a subpath configured, it responds only under that path", async () => {
     const configured = withRegistryUrl("https://example.com/npm/");
     expect((await handleRequest(new Request("https://example.com/npm/-/ping"), configured)).status).toBe(200);
     expect((await handleRequest(new Request("https://example.com/-/ping"), configured)).status).toBe(404);
   });
 
-  it("설정이 잘못되면 ping도 500으로 드러낸다", async () => {
+  it("a bad config makes ping return 500 too", async () => {
     const res = await handleRequest(new Request(`${BASE}/-/ping`), withRegistryUrl("npm.example.com"));
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: expect.stringMatching(/REGISTRY_URL/) });

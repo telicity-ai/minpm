@@ -22,7 +22,7 @@ interface TokenRow {
   issued_via: string;
   permission: string;
   package_access: string;
-  /** `[["scope","@acme"],["package","@acme/ui"]]` 형태. token_grants를 한 번의 왕복으로 읽으려고 SQL에서 만든다. */
+  /** Shape `[["scope","@acme"],["package","@acme/ui"]]`. Built in SQL so token_grants is read in one round trip. */
   grants_json: string;
   expires_at: number;
   revoked_at: number | null;
@@ -56,11 +56,11 @@ const GRANTS_JSON =
   "(SELECT json_group_array(json_array(g.kind, g.value)) FROM token_grants AS g WHERE g.token_id = t.id) AS grants_json";
 
 /**
- * D1 기반 AuthStore (ADR-06, ADR-07). `tokens`, `token_grants`, `auth_codes`, `trusted_publishers`, `oidc_jtis`만 읽고 쓴다.
- * 패키지 테이블에는 닿지 않는다 (INV-4).
+ * D1 AuthStore (ADR-06, ADR-07). Reads and writes only `tokens`, `token_grants`, `auth_codes`, `trusted_publishers`, and `oidc_jtis`.
+ * Does not touch package tables (INV-4).
  *
- * 만료·회수 필터는 걸지 않는다(판정은 호출자 몫). 저장된 값이 깨져 있으면 null이 아니라 오류를 던진다(fail-closed,
- * 인증 쪽에서 닫힌다). 오류 메시지에는 public_id만 넣고 token_hash는 넣지 않는다.
+ * Does not filter expiry or revocation (the caller decides). A corrupt stored value throws instead of returning null (fail-closed
+ * on the auth side). Error messages include public_id only, never token_hash.
  */
 export class D1AuthStore implements AuthStore {
   readonly #db: D1Database;
@@ -78,7 +78,7 @@ export class D1AuthStore implements AuthStore {
   }
 
   async insertToken(record: TokenRecord): Promise<void> {
-    // 토큰과 grant를 한 batch(트랜잭션)로 쓴다. public_id UNIQUE 제약이 중복을 막는다(덮어쓰지 않고 던진다).
+    // Writes the token and grants in one batch (transaction). The public_id UNIQUE constraint rejects duplicates (throws, does not overwrite).
     const insertGrant = this.#db.prepare(
       "INSERT OR IGNORE INTO token_grants (token_id, kind, value) SELECT id, ?2, ?3 FROM tokens WHERE public_id = ?1",
     );
@@ -105,7 +105,7 @@ export class D1AuthStore implements AuthStore {
   }
 
   async saveAuthCode(record: AuthCodeRecord): Promise<void> {
-    // 만료된 code를 같은 batch에서 정리한다. batch는 하나의 트랜잭션이라 INSERT가 실패하면 정리도 되돌아간다.
+    // Purges expired codes in the same batch. The batch is one transaction, so a failed INSERT rolls the purge back too.
     await this.#db.batch([
       this.#db.prepare("DELETE FROM auth_codes WHERE expires_at <= ?1").bind(record.createdAt.getTime()),
       this.#db
@@ -125,7 +125,7 @@ export class D1AuthStore implements AuthStore {
   }
 
   async takeAuthCode(codeHash: string): Promise<AuthCodeRecord | null> {
-    // DELETE ... RETURNING 한 문장이라 같은 code를 동시에 꺼내도 행을 받는 쪽은 하나다.
+    // One DELETE ... RETURNING statement, so concurrent takes of the same code yield the row to only one caller.
     const row = await this.#db
       .prepare(
         "DELETE FROM auth_codes WHERE code_hash = ?1 RETURNING code_hash, code_challenge, redirect_uri, subject, permission, expires_at, created_at",
@@ -146,7 +146,7 @@ export class D1AuthStore implements AuthStore {
   }
 
   async useOidcJti(record: OidcJtiRecord): Promise<boolean> {
-    // 만료된 jti를 같은 batch에서 정리한다. (issuer, jti) PRIMARY KEY가 두 번째 기록을 막는다.
+    // Purges expired jtis in the same batch. The (issuer, jti) PRIMARY KEY blocks a second record.
     const [, inserted] = await this.#db.batch([
       this.#db.prepare("DELETE FROM oidc_jtis WHERE expires_at <= ?1").bind(record.usedAt.getTime()),
       this.#db
@@ -159,7 +159,7 @@ export class D1AuthStore implements AuthStore {
   }
 
   async purgeExpiredOidcTokens(expiresBefore: Date): Promise<number> {
-    // token_grants는 ON DELETE CASCADE로 함께 지워진다.
+    // token_grants is removed with it via ON DELETE CASCADE.
     const result = await this.#db
       .prepare("DELETE FROM tokens WHERE issued_via = 'oidc' AND expires_at <= ?1")
       .bind(expiresBefore.getTime())
@@ -169,7 +169,7 @@ export class D1AuthStore implements AuthStore {
 }
 
 function toAuthCode(row: AuthCodeRow): AuthCodeRecord {
-  // 오류 메시지에 code_hash는 넣지 않는다.
+  // Do not put code_hash in the error message.
   const bad = (why: string) => new Error(`corrupt auth code row: ${why}`);
   if (!PERMISSIONS.includes(row.permission)) throw bad("permission");
   return {
@@ -211,7 +211,7 @@ function toRecord(row: TokenRow): TokenRecord {
   };
 }
 
-/** `json_group_array(json_array(kind, value))`를 읽는다. 모르는 kind가 있으면 넓히지 않고 깨진 행으로 본다. */
+/** Reads `json_group_array(json_array(kind, value))`. An unknown kind is a corrupt row, not a wider grant. */
 function parseGrants(json: unknown, bad: (why: string) => Error): TokenGrants {
   let parsed: unknown;
   try {
@@ -249,7 +249,7 @@ function toTrustedPublisher(row: TrustedPublisherRow): TrustedPublisherRecord {
 function toDate(ms: unknown, column: string, bad: (why: string) => Error): Date {
   if (typeof ms !== "number" || !Number.isSafeInteger(ms)) throw bad(column);
   const date = new Date(ms);
-  // Date 범위(±8.64e15)를 넘으면 Invalid Date가 된다. 만료 비교가 NaN으로 false가 되어 fail-open이 되므로 깨진 행으로 본다.
+  // Outside the Date range (±8.64e15) this is an Invalid Date. Expiry comparisons become NaN and fail open, so treat it as a corrupt row.
   if (Number.isNaN(date.getTime())) throw bad(column);
   return date;
 }

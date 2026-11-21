@@ -12,8 +12,8 @@ import { jsonResponse } from "../http.ts";
 /**
  * `npm publish` PUT (§4.3, §5.1).
  *
- * 본문을 메모리에 올리기 전에 크기(`MAX_PUBLISH_BODY_BYTES`)와 JSON 중첩(`MAX_JSON_DEPTH`)을 검사한다 (§10.2).
- * tarball·manifest 검증과 저장은 registry-core의 `publish()`가 한다. 그 오류는 잡지 않고 그대로 올린다.
+ * Checks size (`MAX_PUBLISH_BODY_BYTES`) and JSON nesting (`MAX_JSON_DEPTH`) before loading the body into memory (§10.2).
+ * Tarball and manifest validation and storage are done by registry-core's `publish()`. Those errors are rethrown as-is.
  */
 export async function publishPackage(ctx: RequestContext, pkg: PackageName): Promise<Response> {
   const request = ctx.request;
@@ -35,7 +35,7 @@ export async function publishPackage(ctx: RequestContext, pkg: PackageName): Pro
   return jsonResponse({ ok: true });
 }
 
-/** Content-Length가 있으면 형식과 상한을 본문을 읽기 전에 검사한다. 없거나 거짓이어도 `readBounded`가 막는다. */
+/** If Content-Length is present, checks its form and limit before reading the body. Missing or false values are still stopped by `readBounded`. */
 function assertDeclaredLength(header: string | null): void {
   if (header === null) {
     return;
@@ -48,7 +48,7 @@ function assertDeclaredLength(header: string | null): void {
   }
 }
 
-/** 누적 길이가 상한을 넘는 즉시 스트림을 취소하고 413. 상한 없이 전부 읽는 API는 쓰지 않는다. */
+/** Cancels the stream and returns 413 as soon as the accumulated length exceeds the limit. Does not use an API that reads everything with no limit. */
 async function readBounded(body: ReadableStream<Uint8Array>, limit: number): Promise<Uint8Array> {
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
@@ -80,8 +80,8 @@ const OPEN = [0x7b, 0x5b]; // { [
 const CLOSE = [0x7d, 0x5d]; // } ]
 
 /**
- * 파싱 전에 `{`/`[` 중첩 깊이를 센다. 문자열 안의 괄호와 이스케이프는 세지 않는다.
- * UTF-8 멀티바이트는 ASCII 바이트와 겹치지 않으므로 바이트 스캔으로 충분하다.
+ * Counts `{`/`[` nesting depth before parsing. Brackets and escapes inside strings are not counted.
+ * UTF-8 multibyte sequences do not overlap ASCII bytes, so a byte scan is enough.
  */
 function assertJsonDepth(bytes: Uint8Array, max: number): void {
   let depth = 0;
