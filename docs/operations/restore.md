@@ -1,12 +1,12 @@
-# 복원·이전 (spec §8.2)
+# Restore and transfer (spec §8.2)
 
-> 초안. `minpm backup import`가 구현되면(M3) 실제 절차로 채운다.
+> Draft. When `minpm backup import` is implemented (M3), replace this with the real procedure.
 
-1. 대상 Cloudflare 계정에 레지스트리를 배포한다 ([배포](deploy.md)). 기존 토큰을 그대로 쓰려면 원래 `TOKEN_PEPPER`를 넣는다.
-2. export의 blob과 D1 덤프를 가져온다.
-3. 각 버전의 `integrity`와 blob 내용을 대조해 검증한다.
-4. metadata의 `dist.tarball` URL은 요청 hostname으로 생성되므로 새 도메인에 맞게 자동으로 바뀐다.
+1. Deploy the registry to the target Cloudflare account ([Deploy](deploy.md)). To keep using existing tokens, set the original `TOKEN_PEPPER`.
+2. Import the export's blobs and the D1 dump.
+3. Verify each version by comparing `integrity` with the blob contents.
+4. `dist.tarball` URLs in metadata are generated from the request hostname, so they change automatically to the new domain.
 
-## lockfile 주의
+## Lockfile caveat
 
-기존 lockfile에 기록된 tarball URL은 자동으로 바뀌지 않는다. hostname을 유지하거나 lockfile을 갱신해야 한다.
+Tarball URLs already recorded in lockfiles do not change automatically. Keep the hostname, or update the lockfiles.

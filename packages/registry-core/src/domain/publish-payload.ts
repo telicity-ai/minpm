@@ -4,41 +4,41 @@ import type { PackageName } from "./package-name.ts";
 import { tarballFilename } from "./tarball.ts";
 import { isValidSemVer } from "./version.ts";
 
-/** 검증을 통과한 게시 요청 (§5.1 Validate의 결과). */
+/** A publish request that passed validation (the result of §5.1 Validate). */
 export interface ValidatedPublish {
   version: string;
-  /** `dist.tarball`과 클라이언트가 보낸 dist 필드를 뺀 manifest. 저장하는 값이다 (§3.1). */
+  /** Manifest with `dist.tarball` and the client-sent dist fields removed. This is the stored value (§3.1). */
   manifest: Record<string, unknown>;
-  /** 압축된 tarball 원본 바이트 */
+  /** Compressed tarball bytes */
   tarball: Uint8Array;
   /** SRI SHA-512 (`sha512-<base64>`) */
   integrity: string;
   /** hex SHA-1 */
   shasum: string;
-  /** 보통 `["latest"]`. 클라이언트의 `dist-tags`에서 가져온다. */
+  /** Usually `["latest"]`. Taken from the client's `dist-tags`. */
   distTags: string[];
 }
 
-/** 압축을 푼 tar 총량 상한. 압축폭탄을 풀리는 즉시 끊기 위한 값이다. */
+/** Limit on the unpacked tar total. Cuts off a decompression bomb as soon as it is unpacked. */
 const MAX_UNPACKED_TARBALL_BYTES = 16 * MAX_TARBALL_BYTES;
 const MAX_TARBALL_ENTRIES = 20_000;
-/** pax·GNU long name 같은 메타 엔트리 본문 상한 */
+/** Body limit for a metadata entry such as pax or a GNU long name */
 const MAX_META_ENTRY_BYTES = 16 * 1024;
-/** tarball 전체에서 메타 엔트리(`x`·`L`·`g`) 본문이 차지할 수 있는 합계 */
+/** Total body bytes metadata entries (`x`, `L`, `g`) may occupy across the whole tarball */
 const MAX_META_TOTAL_BYTES = 4 * 1024 * 1024;
-/** 엔트리 경로(ustar·pax `path`·GNU long name)의 최대 바이트 수. 메타 엔트리가 메모리에 쌓이는 양을 제한한다. */
+/** Maximum bytes of an entry path (ustar, pax `path`, GNU long name). Limits how much metadata entries accumulate in memory. */
 const MAX_ENTRY_PATH_BYTES = 4096;
 const MAX_DIST_TAG_LENGTH = 256;
 const BLOCK = 512;
 
 /**
- * `npm publish` PUT 본문(manifest + base64 `_attachments`)을 검증한다 (§4.3, §5.1).
- * 경로의 이름·본문의 이름·attachment 파일명 일치, SemVer, attachment 1개, base64, 크기 상한(`MAX_TARBALL_BYTES`),
- * 클라이언트가 보낸 integrity/shasum 일치, gzip·tar 구조(압축폭탄, 경로 이탈)를 확인한다.
- * 실패는 RegistryError(400/413)로 던진다.
+ * Validates an `npm publish` PUT body (manifest + base64 `_attachments`) (§4.3, §5.1).
+ * Checks that the path name, body name, and attachment filename agree, plus SemVer, exactly one attachment, base64, the size limit (`MAX_TARBALL_BYTES`),
+ * that the client-sent integrity and shasum match, and the gzip and tar structure (decompression bomb, path escape).
+ * Failure is thrown as RegistryError (400/413).
  */
 export async function validatePublishPayload(pkg: PackageName, body: unknown): Promise<ValidatedPublish> {
-  // 1. 본문 이름
+  // 1. body name
   if (!isPlainObject(body)) {
     throw badRequest("publish body must be a JSON object");
   }
@@ -46,7 +46,7 @@ export async function validatePublishPayload(pkg: PackageName, body: unknown): P
     throw badRequest("package name in body does not match the request path");
   }
 
-  // 2. 버전
+  // 2. version
   const versions = body.versions;
   if (!isPlainObject(versions)) {
     throw badRequest("versions must be an object");
@@ -88,7 +88,7 @@ export async function validatePublishPayload(pkg: PackageName, body: unknown): P
     throw badRequest("attachment data must be a base64 string");
   }
 
-  // 4. 크기(디코드 전) → 디코드
+  // 4. size (before decode) → decode
   const base64 = attachment.data;
   const expectedSize = decodedBase64Size(base64);
   if (expectedSize > MAX_TARBALL_BYTES) {
@@ -102,7 +102,7 @@ export async function validatePublishPayload(pkg: PackageName, body: unknown): P
     throw badRequest("attachment length does not match the decoded data");
   }
 
-  // 5. 해시
+  // 5. hashes
   const integrity = `sha512-${toBase64(await digest("SHA-512", tarball))}`;
   const shasum = toHex(await digest("SHA-1", tarball));
   const dist = versionManifest.dist;
@@ -118,18 +118,18 @@ export async function validatePublishPayload(pkg: PackageName, body: unknown): P
     }
   }
 
-  // 6. gzip·tar 구조
+  // 6. gzip and tar structure
   await inspectTarball(tarball);
 
   // 7. dist-tags
   const distTags = parseDistTags(body["dist-tags"], version);
 
-  // 8. 저장할 manifest. dist는 조회 때 다시 만든다 (§3.1).
+  // 8. Manifest to store. dist is rebuilt on read (§3.1).
   const { dist: _dist, ...manifest } = versionManifest;
   return { version, manifest, tarball, integrity, shasum, distTags };
 }
 
-/** 저장소 키 `blobs/sha512/<hex>.tgz`. SRI 값에서 만든다. 어댑터는 이 키를 해석하지 않는다. */
+/** Storage key `blobs/sha512/<hex>.tgz`. Built from the SRI value. Adapters do not interpret this key. */
 export function blobKeyForIntegrity(integrity: string): string {
   const match = /^sha512-([A-Za-z0-9+/]{86}==)$/.exec(integrity);
   if (!match) {
@@ -137,7 +137,7 @@ export function blobKeyForIntegrity(integrity: string): string {
   }
   const encoded = match[1] as string;
   const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
-  // 마지막 문자의 남는 비트가 0이 아닌 비정규 표기는 같은 키로 합쳐지지 않게 거부한다.
+  // A non-canonical encoding whose leftover bits in the last character are not 0 is rejected so it does not collapse onto the same key.
   if (bytes.byteLength !== 64 || toBase64(bytes) !== encoded) {
     throw new TypeError("integrity must be sha512-<base64 of 64 bytes>");
   }
@@ -156,13 +156,13 @@ function parseDistTags(raw: unknown, version: string): string[] {
     return ["latest"];
   }
   for (const tag of tags) {
-    // semver 형태의 태그는 버전과 구분되지 않아 npm도 거부한다.
+    // A tag shaped like semver cannot be told apart from a version, so npm rejects it too.
     if (
       tag === "" ||
       tag.length > MAX_DIST_TAG_LENGTH ||
       isValidSemVer(tag) ||
       encodeURIComponent(tag) !== tag ||
-      // 읽는 쪽에서 객체 키로 쓰일 때 태그가 사라지거나 프로토타입이 오염될 수 있는 이름
+      // Names that can drop the tag or pollute the prototype when the reader uses them as object keys
       tag === "__proto__" ||
       tag === "constructor" ||
       tag === "prototype"
@@ -184,7 +184,7 @@ function truncate(value: string): string {
   return value.length > 64 ? `${value.slice(0, 64)}...` : value;
 }
 
-/** base64 문자열 길이만으로 디코드 크기를 구한다. 4의 배수가 아니거나 허용 문자 밖이면 400. */
+/** Decoded size from the base64 string length alone. 400 when the length is not a multiple of 4 or a character is outside the alphabet. */
 function decodedBase64Size(base64: string): number {
   if (base64.length % 4 !== 0) {
     throw badRequest("attachment data is not valid base64");
@@ -232,12 +232,12 @@ function toHex(bytes: Uint8Array): string {
 }
 
 // ---------------------------------------------------------------------------
-// gzip · tar 검사
+// gzip and tar checks
 // ---------------------------------------------------------------------------
 
 /**
- * gzip을 스트리밍으로 풀며 tar 구조를 검사한다. 풀린 바이트는 버퍼링하지 않고 헤더 파싱에 필요한 만큼만 둔다.
- * 총량·엔트리 수 상한을 넘으면 즉시 중단한다.
+ * Streams the gzip inflate and checks the tar structure. Unpacked bytes are not buffered beyond what header parsing needs.
+ * Stops immediately when the total or the entry count exceeds its limit.
  */
 async function inspectTarball(tarball: Uint8Array<ArrayBuffer>): Promise<void> {
   if (tarball.byteLength < 2 || tarball[0] !== 0x1f || tarball[1] !== 0x8b) {
@@ -245,7 +245,7 @@ async function inspectTarball(tarball: Uint8Array<ArrayBuffer>): Promise<void> {
   }
   const stream = new DecompressionStream("gzip");
   const writer = stream.writable.getWriter();
-  // 쓰기를 기다리면 읽기와 맞물려 멈출 수 있어 기다리지 않는다. 잘못된 입력의 오류는 읽기 쪽에서 잡는다.
+  // Do not await the write; it can deadlock against the read. Errors from bad input are caught on the read side.
   writer
     .write(tarball)
     .then(() => writer.close())
@@ -276,22 +276,22 @@ async function inspectTarball(tarball: Uint8Array<ArrayBuffer>): Promise<void> {
   }
 }
 
-/** 청크 단위로 먹이는 tar 헤더 파서. 파일 본문은 건너뛰고 경로·종류만 검사한다. */
+/** Tar header parser fed one chunk at a time. Skips file bodies and checks only path and type. */
 class TarScanner {
   private readonly header = new Uint8Array(BLOCK);
   private headerFill = 0;
   private state: "header" | "body" | "padding" | "end" = "header";
   private remaining = 0;
   private padding = 0;
-  /** 본문을 모아야 하는 메타 엔트리(`x`, `L`)이면 그 종류 */
+  /** Kind when this is a metadata entry (`x`, `L`) whose body must be collected */
   private collecting: "x" | "L" | "g" | null = null;
-  /** 메타 엔트리 본문 버퍼. 헤더의 size만큼 한 번만 할당하고 직접 채운다. */
+  /** Metadata-entry body buffer. Allocated once to the header size and filled in place. */
   private metaBuf = new Uint8Array(0);
   private metaFill = 0;
   private metaTotal = 0;
-  /** 다음 엔트리에 적용될 pax `path`·GNU long name 후보. 모두 안전 경로 검사를 거친다. */
+  /** Pax `path` and GNU long-name candidates for the next entry. Each one is checked as a safe path. */
   private pendingPaths: string[] = [];
-  /** 다음 실제 엔트리 앞에 이미 나온 메타 엔트리. 종류마다 최대 1개만 허용하므로 pendingPaths는 최대 2개(각 4096바이트)다. */
+  /** Metadata entries already seen before the next real entry. At most one of each kind, so pendingPaths is at most 2 (4096 bytes each). */
   private seenPax = false;
   private seenLongName = false;
   private paxPathSeen = false;
@@ -304,7 +304,7 @@ class TarScanner {
     let pos = 0;
     while (pos < chunk.length) {
       if (this.state === "end") {
-        // 추출기가 종료 블록 뒤를 계속 파싱할 수 있으므로 0 외의 바이트는 받지 않는다.
+        // An extractor may keep parsing after the end block, so any non-zero byte is rejected.
         for (let i = pos; i < chunk.length; i++) {
           if (chunk[i] !== 0) {
             throw badRequest("tarball has data after the end-of-archive marker");
@@ -343,7 +343,7 @@ class TarScanner {
     }
   }
 
-  /** 스트림이 끝났을 때 호출한다. */
+  /** Called when the stream ends. */
   finish(): void {
     if (this.state !== "end" && !(this.state === "header" && this.headerFill === 0)) {
       throw badRequest("tarball is truncated");
@@ -385,7 +385,7 @@ class TarScanner {
       if (++this.entries > MAX_TARBALL_ENTRIES) {
         throw badRequest("tarball has too many entries");
       }
-      // 같은 종류가 두 번 오면 어느 값이 이기는지 추출기마다 다를 수 있다.
+      // Two of the same kind can disagree on which value wins, depending on the extractor.
       if (type === "x") {
         if (this.seenPax) {
           throw badRequest("tarball has duplicate tar metadata entries");
@@ -407,7 +407,7 @@ class TarScanner {
       throw badRequest("tarball contains an unsupported entry type (links and devices are not allowed)");
     }
 
-    // 추출기마다 어느 후보를 쓸지 다를 수 있으니 존재하는 후보를 전부 검사한다.
+    // Extractors may pick different candidates, so every candidate that exists is checked.
     const candidates = [...this.pendingPaths];
     const headerPath = this.headerPath();
     if (headerPath !== "" || candidates.length === 0) {
@@ -462,8 +462,8 @@ class TarScanner {
   }
 
   /**
-   * pax 레코드(`<len> <key>=<value>\n`)에서 다음 엔트리의 path·size를 꺼낸다.
-   * 길이·키는 바이트에서 읽고, 쓰는 값(`path`, `size`)만 디코드한다. 레코드마다 문자열을 만들지 않는다.
+   * Reads the next entry's path and size from pax records (`<len> <key>=<value>\n`).
+   * Length and key are read from the bytes; only the values that are used (`path`, `size`) are decoded. No string is built per record.
    */
   private applyPax(data: Uint8Array, global: boolean): void {
     let pos = 0;
@@ -472,7 +472,7 @@ class TarScanner {
       let length = 0;
       while (digits < data.length && data[digits] !== 0x20) {
         const d = (data[digits] as number) - 0x30;
-        // 본문이 16 KiB 이하라 레코드 길이는 6자리를 넘을 수 없다.
+        // The body is at most 16 KiB, so a record length cannot be more than 6 digits.
         if (d < 0 || d > 9 || digits - pos >= 6) {
           throw badRequest("tarball has a malformed pax header");
         }
@@ -494,7 +494,7 @@ class TarScanner {
       const key = bytesToAscii(data.subarray(keyStart, keyStart + eq));
       const value = data.subarray(keyStart + eq + 1, end - 1);
       if (global) {
-        // 전역 헤더가 이후 모든 엔트리의 경로·크기를 바꾸면 검사기와 추출기가 갈릴 수 있다.
+        // A global header that rewrites every later entry's path or size can make the checker and the extractor disagree.
         if (key === "path" || key === "linkpath" || key === "size") {
           throw badRequest("tarball has an unsupported global pax header");
         }
@@ -548,18 +548,18 @@ function decode(bytes: Uint8Array): string {
   return new TextDecoder().decode(bytes);
 }
 
-/** 8진수 필드: 앞쪽 공백(선택) + 8진 숫자 + 뒤쪽 NUL·공백. 그 밖의 형태는 추출기마다 읽는 값이 달라 null. */
+/** Octal field: optional leading spaces + octal digits + trailing NUL or spaces. Any other shape is null, because extractors disagree on the value. */
 function parseOctal(field: Uint8Array): number | null {
   const match = /^ *([0-7]+)[\0 ]*$/.exec(decode(field));
   return match ? Number.parseInt(match[1] as string, 8) : null;
 }
 
-/** 키 비교용. 키가 길면(우리가 쓰는 키는 짧다) 디코드하지 않고 빈 문자열로 둔다. */
+/** For key comparison. A long key (the keys we use are short) is left as an empty string instead of being decoded. */
 function bytesToAscii(bytes: Uint8Array): string {
   return bytes.length <= 16 ? decode(bytes) : "";
 }
 
-/** 빈 경로, 절대 경로, `..` 세그먼트, NUL, Windows 드라이브 접두를 거부한다. */
+/** Rejects an empty path, an absolute path, a `..` segment, NUL, and a Windows drive prefix. */
 function assertSafePath(path: string): void {
   const unsafe =
     path === "" ||

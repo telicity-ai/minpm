@@ -2,8 +2,8 @@ import type { PackageName } from "./package-name.ts";
 import { tarballUrl } from "./tarball.ts";
 
 /**
- * npm packument 모양 (§4.2). 필요한 필드만 타입으로 고정하고 나머지는 클라이언트가 보낸 manifest를 그대로 둔다.
- * `dist.tarball`은 저장하지 않고 조회할 때마다 `tarballUrl()`로 만든다 (§3.1).
+ * npm packument shape (§4.2). Only the fields we need are fixed in the type; the rest of the client manifest is kept as sent.
+ * `dist.tarball` is not stored; it is built with `tarballUrl()` on every read (§3.1).
  */
 export interface VersionDist {
   /** SRI SHA-512 */
@@ -15,16 +15,16 @@ export interface VersionDist {
 
 export type VersionManifestDoc = Record<string, unknown> & { name: string; version: string; dist: VersionDist };
 
-/** 전체 packument */
+/** Full packument */
 export interface Packument {
   name: string;
   "dist-tags": Record<string, string>;
   versions: Record<string, VersionManifestDoc>;
-  /** 버전 → ISO 게시 시각, 그리고 `created`, `modified` */
+  /** Version to ISO publish time, plus `created` and `modified` */
   time: Record<string, string>;
 }
 
-/** `Accept: application/vnd.npm.install-v1+json` 응답 (설치에 필요한 필드만) */
+/** `Accept: application/vnd.npm.install-v1+json` response (only the fields needed to install) */
 export interface AbbreviatedPackument {
   name: string;
   "dist-tags": Record<string, string>;
@@ -32,7 +32,7 @@ export interface AbbreviatedPackument {
   modified: string;
 }
 
-/** 저장소 포트의 값을 구조적으로 받는다. domain은 storage-ports를 import하지 않는다. */
+/** Accepts storage-port values structurally. domain does not import storage-ports. */
 interface VersionSource {
   version: string;
   blob: { integrity: string; shasum: string };
@@ -47,7 +47,7 @@ interface PackageSource {
   distTags: Record<string, string>;
 }
 
-/** 저장된 manifest에 name·version·dist를 덮어쓴다. 저장된 manifest의 dist는 통째로 버린다 (§3.1). */
+/** Overwrites name, version, and dist on the stored manifest. The stored manifest's dist is dropped entirely (§3.1). */
 export function buildVersionManifest(registryUrl: URL, pkg: PackageName, record: VersionSource): VersionManifestDoc {
   return {
     ...record.manifest,
@@ -85,7 +85,7 @@ export function buildPackument(registryUrl: URL, pkg: PackageName, source: Packa
   };
 }
 
-/** npm registry abbreviated metadata 형식이 버전마다 남기는 필드 */
+/** Fields the npm registry abbreviated metadata format keeps on each version */
 const ABBREVIATED_VERSION_FIELDS = [
   "name",
   "version",

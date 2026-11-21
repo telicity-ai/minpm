@@ -18,7 +18,7 @@ async function request(version = "1.0.0", extra: { content?: string; distTags?: 
   return { tarball, input: { pkg, body } };
 }
 
-/** in-memory 저장소(클래스 인스턴스)의 메서드 일부를 바꾼 MetadataStore. */
+/** MetadataStore with some methods of the in-memory store (the class instance) replaced. */
 function wrap(base: RegistryDeps, override: Partial<RegistryDeps["metadata"]>): RegistryDeps["metadata"] {
   const m = base.metadata;
   return {
@@ -39,7 +39,7 @@ async function status(promise: Promise<unknown>): Promise<number | unknown> {
 }
 
 describe("publish", () => {
-  it("성공하면 AVAILABLE이 되고 resolve·blob head로 보인다", async () => {
+  it("on success the version is AVAILABLE and visible via resolve and blob head", async () => {
     const deps = createMemoryDeps();
     const { tarball, input } = await request();
     await expect(publish(deps, input)).resolves.toEqual({
@@ -60,14 +60,14 @@ describe("publish", () => {
     expect(await deps.blobs.head(key)).toMatchObject({ sizeBytes: tarball.byteLength, integrity });
   });
 
-  it("--tag next는 그 태그만 옮긴다", async () => {
+  it("--tag next moves only that tag", async () => {
     const deps = createMemoryDeps();
     const { input } = await request("1.0.0", { distTags: { next: "1.0.0" } });
     await publish(deps, input);
     expect((await deps.metadata.resolvePackage("@acme/ui"))?.distTags).toEqual({ next: "1.0.0" });
   });
 
-  it("같은 버전을 다시 게시하면 409이고 원본은 그대로다", async () => {
+  it("publishing the same version again is 409 and the original is unchanged", async () => {
     const deps = createMemoryDeps();
     const first = await request("1.0.0", { content: '{"a":1}' });
     await publish(deps, first.input);
@@ -80,7 +80,7 @@ describe("publish", () => {
     expect(await deps.blobs.head(otherKey)).toBeNull();
   });
 
-  it("검증에 실패하면 blob도 버전도 남지 않는다", async () => {
+  it("when validation fails neither a blob nor a version remains", async () => {
     const deps = createMemoryDeps();
     const { tarball, input } = await request();
     const bad = { ...input, body: { ...(input.body as object), name: "@acme/other" } };
@@ -89,7 +89,7 @@ describe("publish", () => {
     expect(await deps.blobs.head(blobKeyForIntegrity(await sha512Integrity(tarball)))).toBeNull();
   });
 
-  it("임대가 유효한 STAGING이 있으면 409", async () => {
+  it("409 when a STAGING lease is still valid", async () => {
     let now = T0;
     const deps = createMemoryDeps(() => now);
     const { tarball, input } = await request();
@@ -106,7 +106,7 @@ describe("publish", () => {
     expect(await status(publish(deps, input))).toBe(409);
   });
 
-  it("임대가 만료된 STAGING은 넘겨받아 게시한다", async () => {
+  it("an expired STAGING lease is taken over and published", async () => {
     let now = T0;
     const deps = createMemoryDeps(() => now);
     const { tarball, input } = await request();
@@ -126,7 +126,7 @@ describe("publish", () => {
     expect(record?.blob.sizeBytes).toBe(tarball.byteLength);
   });
 
-  it("같은 내용의 blob이 이미 있으면(exists) 성공한다", async () => {
+  it("succeeds when a blob with the same contents already exists", async () => {
     const deps = createMemoryDeps();
     const { tarball, input } = await request();
     const integrity = await sha512Integrity(tarball);
@@ -135,7 +135,7 @@ describe("publish", () => {
     expect(await deps.metadata.resolveVersion("@acme/ui", "1.0.0")).not.toBeNull();
   });
 
-  describe("저장소 오류", () => {
+  describe("storage errors", () => {
     function depsWithBlobs(blobs: BlobStore): RegistryDeps {
       return { ...createMemoryDeps(), blobs };
     }
@@ -163,19 +163,19 @@ describe("publish", () => {
     }
 
     it.each([
-      ["크기가 다르다", { sizeBytes: 1, integrity: "x" }],
-      ["integrity가 다르다", { integrity: "sha512-other" }],
-      ["integrity 기록이 없다", { integrity: null }],
-    ])("exists인데 head가 %s: 500, STAGING 유지", async (_label, head) => {
+      ["size differs", { sizeBytes: 1, integrity: "x" }],
+      ["integrity differs", { integrity: "sha512-other" }],
+      ["integrity is not recorded", { integrity: null }],
+    ])("exists but head %s: 500, STAGING kept", async (_label, head) => {
       const { input } = await request();
       const deps = depsWithBlobs(fakeBlobs(head));
       expect(await status(publish(deps, input))).toBe(500);
-      // 커밋되지 않았으므로 조회에는 보이지 않고, 같은 버전은 임대가 끝날 때까지 409다.
+      // It was not committed, so reads do not see it, and the same version is 409 until the lease ends.
       expect(await deps.metadata.resolveVersion("@acme/ui", "1.0.0")).toBeNull();
       expect(await status(publish(deps, input))).toBe(409);
     });
 
-    it("putIfAbsent 오류는 그대로 던지고 STAGING을 남긴다", async () => {
+    it("a putIfAbsent error is rethrown and STAGING is left in place", async () => {
       const failure = new Error("r2 down");
       const blobs: BlobStore = {
         ...fakeBlobs({}),
@@ -189,7 +189,7 @@ describe("publish", () => {
       expect(await deps.metadata.resolveVersion("@acme/ui", "1.0.0")).toBeNull();
     });
 
-    it("commit의 ReservationLostError는 409", async () => {
+    it("ReservationLostError from commit is 409", async () => {
       const base = createMemoryDeps();
       const deps: RegistryDeps = {
         ...base,
@@ -207,7 +207,7 @@ describe("publish", () => {
       expect(await status(publish(deps, input))).toBe(409);
     });
 
-    it("commit의 다른 오류는 그대로 던진다", async () => {
+    it("other errors from commit are rethrown", async () => {
       const base = createMemoryDeps();
       const failure = new Error("d1 down");
       const deps: RegistryDeps = {
@@ -218,7 +218,7 @@ describe("publish", () => {
       await expect(publish(deps, input)).rejects.toBe(failure);
     });
 
-    it("reserve의 VersionConflictError 외 오류는 그대로 던진다", async () => {
+    it("errors from reserve other than VersionConflictError are rethrown", async () => {
       const base = createMemoryDeps();
       const failure = new Error("d1 down");
       const deps: RegistryDeps = {

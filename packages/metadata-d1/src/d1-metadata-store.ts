@@ -14,13 +14,13 @@ import {
 } from "@minpm/storage-ports";
 
 /**
- * D1 기반 MetadataStore (§2.3, §3.2).
+ * D1 MetadataStore (§2.3, §3.2).
  *
- * 계약은 `storage-ports/src/metadata-store.ts`, 검증은 `metadataStoreContract`다.
+ * Contract: `storage-ports/src/metadata-store.ts`. Verified by `metadataStoreContract`.
  *
- * 쓰기는 모두 D1 `batch()`(한 트랜잭션)다 (R9). batch는 앞 문장의 결과를 JS가 읽어 다음 문장을 만들 수 없으므로
- * 조건(reservation 일치, 상태, 임대)은 SQL 안의 가드로 건다. 가드가 거짓이면 오류가 아니라 0행 변경이고,
- * 호출한 메서드가 변경 행 수나 후속 SELECT로 결과를 판정한다.
+ * Every write is a D1 `batch()` (one transaction) (R9). A batch cannot let JS read one statement's result to build the next,
+ * so conditions (reservation match, status, lease) are SQL guards. A false guard changes 0 rows rather than raising,
+ * and the calling method decides from the change count or a follow-up SELECT.
  */
 export class D1MetadataStore implements MetadataStore {
   readonly #db: D1Database;
@@ -35,15 +35,15 @@ export class D1MetadataStore implements MetadataStore {
     const now = input.now.getTime();
     const db = this.#db;
     const results = await db.batch([
-      // visibility는 처음 만들 때만 적용한다. 이미 있는 패키지는 건드리지 않는다.
+      // visibility applies only on first create. An existing package is left alone.
       db
         .prepare(
           `INSERT INTO packages (name, visibility, created_at, updated_at) VALUES (?1, ?2, ?3, ?3)
            ON CONFLICT (name) DO NOTHING`,
         )
         .bind(input.packageName, input.visibility, now),
-      // INSERT OR REPLACE는 versions.id를 바꿔 dist_tags FK를 깨므로 쓰지 않는다.
-      // 넘겨받을 수 있는 행(FAILED, 임대 만료 STAGING)만 WHERE를 통과한다. 동시 호출은 쓰기 직렬화로 하나만 이긴다.
+      // Do not use INSERT OR REPLACE: it changes versions.id and breaks the dist_tags FK.
+      // Only rows that can be taken over (FAILED, lease-expired STAGING) pass the WHERE. Concurrent calls serialize writes so only one wins.
       db
         .prepare(
           `INSERT INTO versions
@@ -85,8 +85,8 @@ export class D1MetadataStore implements MetadataStore {
   async commitVersion(input: PublishCommit): Promise<void> {
     const now = input.now.getTime();
     const db = this.#db;
-    // 가드가 "커밋 전 상태(STAGING + 같은 reservation)"에 걸려야 하므로 상태를 바꾸는 UPDATE를 맨 끝에 둔다.
-    // 앞 문장은 같은 가드로 자기 행만 바꾸고, 이미 AVAILABLE인 재호출이나 남의 reservation에서는 아무것도 바꾸지 않는다.
+    // The guard must match the pre-commit state (STAGING + same reservation), so the status UPDATE is last.
+    // Earlier statements change only that row under the same guard. A retry that is already AVAILABLE, or someone else's reservation, changes nothing.
     const guard = `FROM versions v JOIN packages p ON p.id = v.package_id
                    WHERE p.name = ?1 AND v.version = ?2 AND v.reservation_id = ?3 AND v.status = 'STAGING'`;
     const statements = [
@@ -113,7 +113,7 @@ export class D1MetadataStore implements MetadataStore {
     if (results[results.length - 1]?.meta.changes === 1) {
       return;
     }
-    // 멱등 재호출(같은 reservation으로 이미 AVAILABLE)만 성공이다.
+    // Only an idempotent retry (already AVAILABLE with the same reservation) succeeds.
     const row = await db
       .prepare(
         `SELECT v.status AS status, v.reservation_id AS reservation_id
@@ -129,7 +129,7 @@ export class D1MetadataStore implements MetadataStore {
 
   async resolvePackage(name: string): Promise<PackageMetadata | null> {
     const db = this.#db;
-    // 세 조회를 한 batch로 읽어 같은 스냅샷을 쓴다.
+    // Read the three queries in one batch so they share one snapshot.
     const [pkgResult, versionsResult, tagsResult] = await db.batch([
       db.prepare("SELECT name, visibility, created_at, updated_at FROM packages WHERE name = ?1").bind(name),
       db
@@ -181,7 +181,7 @@ export class D1MetadataStore implements MetadataStore {
   async updateTag(input: TagUpdate): Promise<void> {
     const db = this.#db;
     const now = input.now.getTime();
-    // 오류 판정용 사전 조회. AVAILABLE은 되돌아가지 않으므로 이후 쓰기와 어긋나도 안전하다.
+    // Pre-read used only to choose the error. AVAILABLE does not go backwards, so a later write cannot disagree unsafely.
     const state = await db
       .prepare(
         `SELECT
@@ -196,7 +196,7 @@ export class D1MetadataStore implements MetadataStore {
       throw new PackageNotFoundError(input.packageName);
     }
     if (input.version === null) {
-      // 태그가 있을 때만 updated_at을 올려야 하므로 UPDATE를 DELETE보다 먼저 둔다.
+      // updated_at must move only when the tag exists, so UPDATE comes before DELETE.
       await db.batch([
         db
           .prepare(
@@ -247,7 +247,7 @@ interface VersionRow {
 }
 
 function toVersionRecord(packageName: string, row: VersionRow): VersionRecord {
-  // AVAILABLE 행은 이 저장소가 모든 값을 채워 쓴다. NULL이면 손상이므로 기본값으로 덮지 않고 드러낸다.
+  // This store writes every column of an AVAILABLE row. NULL means corruption, so surface it instead of filling a default.
   if (
     row.blob_key === null ||
     row.integrity === null ||

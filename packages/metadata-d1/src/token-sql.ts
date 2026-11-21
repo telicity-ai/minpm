@@ -2,12 +2,12 @@ import type { TokenIssuedVia, TokenPermission, TokenRecord } from "@minpm/storag
 import { epochMs, nullableText, oneOf, stringList, text } from "./sql-literal.ts";
 
 /**
- * 운영자 CLI(`minpm token ...`)가 `wrangler d1 execute`로 실행할 SQL을 만든다 (docs/plan/m1.md).
+ * Builds SQL the operator CLI (`minpm token ...`) runs with `wrangler d1 execute` (docs/plan/m1.md).
  *
- * 이 파일은 `@minpm/metadata-d1/token-sql`로만 import한다. D1 타입이나 Workers API를 쓰지 않는 순수 문자열 함수여서
- * CLI(Node)가 가져갈 수 있다. `tokens`·`token_grants` 컬럼 정의는 migrations/0004를 따른다.
- * D1AuthStore가 이 SQL로 기록한 행을 같은 TokenRecord로 읽어야 한다 (authStoreContract).
- * 토큰 원문은 이 함수에 들어오지 않는다. 해시만 쓴다. 값을 넣는 규칙은 `sql-literal.ts`를 본다.
+ * Import this file only as `@minpm/metadata-d1/token-sql`. Pure string functions with no D1 types or Workers APIs,
+ * so the CLI (Node) can take them. `tokens` and `token_grants` column definitions follow migrations/0004.
+ * D1AuthStore must read rows written by this SQL as the same TokenRecord (authStoreContract).
+ * Token plaintext never enters these functions. Only the hash is used. Value interpolation follows `sql-literal.ts`.
  */
 
 const ISSUED_VIA: readonly TokenIssuedVia[] = ["cli", "web", "device", "oidc"];
@@ -15,11 +15,11 @@ const PERMISSIONS: readonly TokenPermission[] = ["read", "publish", "admin"];
 const TOKEN_HASH = /^[0-9a-f]{64}$/;
 
 /**
- * 토큰 한 행과 grant를 넣는 SQL. 문장마다 한 줄이다.
+ * SQL that inserts one token row and its grants. One statement per line.
  *
- * `grants`가 null이면 `package_access = 'all'`(제한 없음) 한 문장이다. 값이 있으면 `'listed'`로 토큰을 먼저 넣고
- * 다음 문장에서 grant를 넣는다. 두 번째 문장이 실패해도 토큰은 더 적게 허용할 뿐 넓어지지 않는다(fail-closed).
- * 두 목록이 모두 비면 아무 패키지도 허용하지 않는 토큰이다.
+ * `grants === null` is one statement with `package_access = 'all'` (unrestricted). Otherwise the token is inserted as `'listed'`
+ * and grants are inserted in the next statement. If the second statement fails, the token only allows less, never more (fail-closed).
+ * Both lists empty means a token that allows no packages.
  */
 export function insertTokenSql(record: TokenRecord): string {
   const hash = record.tokenHash;
@@ -64,23 +64,23 @@ export function insertTokenSql(record: TokenRecord): string {
 }
 
 /**
- * 토큰 목록 조회. 해시 컬럼은 고르지 않는다.
- * 결과 열: public_id, label, subject, issued_via, permission, package_access, grants_json, expires_at, revoked_at, created_at.
- * `grants_json`은 `[["scope","@acme"],["package","@acme/ui"]]` 형태다(표시용).
+ * Lists tokens. The hash column is not selected.
+ * Result columns: public_id, label, subject, issued_via, permission, package_access, grants_json, expires_at, revoked_at, created_at.
+ * `grants_json` is `[["scope","@acme"],["package","@acme/ui"]]` (for display).
  */
 export function listTokensSql(): string {
   return "SELECT t.public_id, t.label, t.subject, t.issued_via, t.permission, t.package_access, (SELECT json_group_array(json_array(g.kind, g.value)) FROM token_grants AS g WHERE g.token_id = t.id) AS grants_json, t.expires_at, t.revoked_at, t.created_at FROM tokens AS t ORDER BY t.created_at DESC, t.id DESC";
 }
 
 /**
- * 아직 회수되지 않은 토큰의 revoked_at을 now로 채운다. 이미 회수된 토큰은 건드리지 않는다.
- * 회수된 행의 public_id를 돌려준다(CLI가 회수 건수를 센다).
+ * Sets revoked_at to now on tokens that are not yet revoked. Already-revoked tokens are left alone.
+ * Returns the public_id of revoked rows (the CLI counts them).
  */
 export function revokeTokenSql(publicId: string, now: Date): string {
   return `UPDATE tokens SET revoked_at = ${epochMs("now", now)} WHERE public_id = ${text("publicId", publicId)} AND revoked_at IS NULL RETURNING public_id`;
 }
 
-/** 주체(subject)가 같은 미회수 토큰을 모두 회수한다 (ADR-06 §4). 회수된 행의 public_id를 돌려준다(CLI가 회수 건수를 센다). */
+/** Revokes every unrevoked token with this subject (ADR-06 §4). Returns the public_id of revoked rows (the CLI counts them). */
 export function revokeTokensBySubjectSql(subject: string, now: Date): string {
   return `UPDATE tokens SET revoked_at = ${epochMs("now", now)} WHERE subject = ${text("subject", subject)} AND revoked_at IS NULL RETURNING public_id`;
 }

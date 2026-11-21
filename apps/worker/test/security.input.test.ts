@@ -3,9 +3,9 @@ import { blobKeyForIntegrity, MAX_JSON_DEPTH, MAX_PUBLISH_BODY_BYTES, MAX_TARBAL
 import { describe, expect, it } from "vitest";
 import { createTestApp, principal } from "./support/app-harness.ts";
 
-/** 입력 공격 (§10.2, NFR-03). 소유: F4(publish). */
+/** Input attacks (§10.2, NFR-03). Owner: F4 (publish). */
 
-// ---- 테스트 픽스처 빌더 (웹 표준 API만 사용) ----
+// ---- test fixture builders (web-standard APIs only) ----
 
 interface TarEntry {
   path: string;
@@ -97,7 +97,7 @@ async function buildTarball(entries?: TarEntry[]): Promise<Uint8Array> {
   return gzip(tarBytes(entries ?? [{ path: "package/package.json", content: '{"name":"x"}' }]));
 }
 
-/** 선언 크기 `declaredSize`인 파일 하나와 총 `unpackedBytes`의 0을 청크로 gzip한다. 풀린 전체를 메모리에 올리지 않는다. */
+/** Gzips one file of declared size `declaredSize` and `unpackedBytes` of zeros, in chunks. Does not load the whole unpacked body into memory. */
 async function buildBombTarball(unpackedBytes: number, declaredSize: number): Promise<Uint8Array> {
   const chunkSize = 1024 * 1024;
   let sent = -512;
@@ -145,7 +145,7 @@ async function sha1Hex(data: Uint8Array): Promise<string> {
 const NAME = "@acme/ui";
 const VERSION = "1.0.0";
 
-/** libnpmpublish가 보내는 형태의 PUT 본문. `manifest`로 versions[VERSION]에 필드를 더한다. */
+/** A PUT body in the shape libnpmpublish sends. `manifest` adds fields to versions[VERSION]. */
 async function buildPublishBody(
   tarball: Uint8Array,
   manifest: Record<string, unknown> = {},
@@ -179,7 +179,7 @@ async function buildPublishBody(
   };
 }
 
-/** 압축이 거의 되지 않는 바이트. getRandomValues는 호출당 64 KiB까지다. */
+/** Bytes that barely compress. getRandomValues is limited to 64 KiB per call. */
 function randomBytes(length: number): Uint8Array {
   const out = new Uint8Array(length);
   for (let i = 0; i < length; i += 65536) {
@@ -196,7 +196,7 @@ function nested(depth: number): unknown {
   return value;
 }
 
-// ---- 테스트 ----
+// ---- tests ----
 
 function setup() {
   const { blobs, metadata } = createMemoryPorts();
@@ -215,8 +215,8 @@ async function expectNothingStored(
   expect(await ctx.metadata.resolveVersion(NAME, VERSION)).toBeNull();
 }
 
-describe("publish 정상 경로", () => {
-  it("유효한 본문은 200 { ok: true }이고 AVAILABLE로 보인다", async () => {
+describe("publish happy path", () => {
+  it("a valid body is 200 { ok: true } and shows up as AVAILABLE", async () => {
     const ctx = setup();
     const tarball = await buildTarball();
     const res = await ctx.putJson(await buildPublishBody(tarball));
@@ -229,7 +229,7 @@ describe("publish 정상 경로", () => {
     expect(await ctx.blobs.head(record?.blob.key ?? "")).not.toBeNull();
   });
 
-  it("같은 요청을 다시 보내면 409", async () => {
+  it("sending the same request again is 409", async () => {
     const ctx = setup();
     const body = await buildPublishBody(await buildTarball());
     expect((await ctx.putJson(body)).status).toBe(200);
@@ -238,24 +238,24 @@ describe("publish 정상 경로", () => {
     expect(again.headers.get("cache-control")).toBe("private, no-store");
   });
 
-  it("깨진 JSON은 400", async () => {
+  it("broken JSON is 400", async () => {
     const ctx = setup();
     const res = await ctx.put('{"name":');
     expect(res.status).toBe(400);
     expect(await res.json()).toHaveProperty("error");
   });
 
-  it("UTF-8이 아닌 본문은 400", async () => {
+  it("a body that is not UTF-8 is 400", async () => {
     const ctx = setup();
     expect((await ctx.put(new Uint8Array([0x7b, 0xff, 0xfe, 0x7d]))).status).toBe(400);
   });
 
-  it("본문이 없으면 400", async () => {
+  it("a missing body is 400", async () => {
     const ctx = setup();
     expect((await ctx.put(null)).status).toBe(400);
   });
 
-  it("Content-Length가 음이 아닌 10진 정수가 아니면 400", async () => {
+  it("a Content-Length that is not a non-negative decimal integer is 400", async () => {
     const ctx = setup();
     const body = JSON.stringify(await buildPublishBody(await buildTarball()));
     for (const value of ["abc", "-1", "1e3", "0x10"]) {
@@ -265,11 +265,11 @@ describe("publish 정상 경로", () => {
 });
 
 describe("input hardening", () => {
-  it("과도한 JSON 중첩을 거부한다", async () => {
+  it("rejects excessive JSON nesting", async () => {
     const ctx = setup();
     const tarball = await buildTarball();
-    // 최상위 객체가 깊이 1이다. versions[VERSION].extra 아래로 중첩해 전체 깊이를 맞춘다.
-    // 기본 본문에서 extra까지의 깊이는 3(최상위, versions, 버전 객체)이다.
+    // The top-level object is depth 1. Nest under versions[VERSION].extra to hit the total depth.
+    // In the default body, the depth down to extra is 3 (top level, versions, version object).
     const withDepth = async (total: number) =>
       ctx.putJson(await buildPublishBody(tarball, { extra: nested(total - 3) }));
 
@@ -278,7 +278,7 @@ describe("input hardening", () => {
     expect(await over.json()).toEqual({ error: expect.stringContaining("nesting") });
     await expectNothingStored(ctx, tarball);
 
-    // 배열 중첩도 센다.
+    // Array nesting counts too.
     let arrays: unknown = 1;
     for (let i = 0; i < MAX_JSON_DEPTH; i++) {
       arrays = [arrays];
@@ -288,11 +288,11 @@ describe("input hardening", () => {
     expect(await arrayRes.json()).toEqual({ error: expect.stringContaining("nesting") });
     await expectNothingStored(ctx, tarball);
 
-    // 상한 이내로 중첩된 필드를 가진 정상 본문은 통과한다.
+    // A valid body whose nested field stays within the limit passes.
     expect((await withDepth(MAX_JSON_DEPTH)).status).toBe(200);
   });
 
-  it("문자열 안의 괄호와 이스케이프는 중첩 깊이로 세지 않는다", async () => {
+  it("brackets and escapes inside strings are not counted as nesting depth", async () => {
     const ctx = setup();
     const tarball = await buildTarball();
     const tricky = `${"[".repeat(MAX_JSON_DEPTH * 4)}\\"${"{".repeat(MAX_JSON_DEPTH * 4)}\\\\`;
@@ -301,9 +301,9 @@ describe("input hardening", () => {
     expect((await ctx.metadata.resolveVersion(NAME, VERSION))?.manifest).toMatchObject({ description: tricky });
   });
 
-  it("압축폭탄을 거부한다", async () => {
+  it("rejects a compression bomb", async () => {
     const ctx = setup();
-    // 풀면 129 MiB(> 16 × MAX_TARBALL_BYTES). 압축 크기는 상한보다 훨씬 작다.
+    // Unpacks to 129 MiB (> 16 × MAX_TARBALL_BYTES). The compressed size is far under the limit.
     const bomb = await buildBombTarball(129 * 1024 * 1024, 64 * 1024 * 1024);
     expect(bomb.byteLength).toBeLessThan(MAX_TARBALL_BYTES);
     const res = await ctx.putJson(await buildPublishBody(bomb));
@@ -313,16 +313,16 @@ describe("input hardening", () => {
   }, 30_000);
 
   it.each([
-    ["../ 경로", { path: "../evil", content: "x" }, "unsafe entry path"],
-    ["package 밖으로 나가는 경로", { path: "package/../../evil", content: "x" }, "unsafe entry path"],
-    ["절대 경로", { path: "/etc/passwd", content: "x" }, "unsafe entry path"],
-    ["심볼릭 링크", { path: "package/link", type: "symlink", linkname: "/etc/passwd" }, "unsupported entry type"],
+    ["../ path", { path: "../evil", content: "x" }, "unsafe entry path"],
+    ["a path that leaves package", { path: "package/../../evil", content: "x" }, "unsafe entry path"],
+    ["an absolute path", { path: "/etc/passwd", content: "x" }, "unsafe entry path"],
+    ["a symbolic link", { path: "package/link", type: "symlink", linkname: "/etc/passwd" }, "unsupported entry type"],
     [
-      "하드 링크",
+      "a hard link",
       { path: "package/hard", type: "hardlink", linkname: "package/package.json" },
       "unsupported entry type",
     ],
-  ] satisfies [string, TarEntry, string][])("tar slip과 링크를 거부한다: %s", async (_label, entry, reason) => {
+  ] satisfies [string, TarEntry, string][])("rejects tar slip and links: %s", async (_label, entry, reason) => {
     const ctx = setup();
     const tarball = await buildTarball([{ path: "package/package.json", content: "{}" }, entry]);
     const res = await ctx.putJson(await buildPublishBody(tarball));
@@ -331,20 +331,20 @@ describe("input hardening", () => {
     await expectNothingStored(ctx, tarball);
   });
 
-  it("8 MiB를 넘는 tarball을 413으로 거부한다", async () => {
+  it("rejects a tarball over 8 MiB with 413", async () => {
     const ctx = setup();
     const tarball = randomBytes(MAX_TARBALL_BYTES + 1);
     const body = JSON.stringify(await buildPublishBody(tarball));
-    // 본문은 라우트 상한 이하라서 라우트를 통과하고 검증 단계에서 413이 난다.
+    // The body is under the route limit, so it passes the route and 413 happens at validation.
     expect(body.length).toBeLessThanOrEqual(MAX_PUBLISH_BODY_BYTES);
     expect((await ctx.put(body)).status).toBe(413);
     await expectNothingStored(ctx, tarball);
   });
 
-  it("Content-Length가 본문 상한을 넘으면 본문을 읽지 않고 413", async () => {
+  it("when Content-Length exceeds the body limit, returns 413 without reading the body", async () => {
     const ctx = setup();
     let pulled = false;
-    // highWaterMark 0: 소비자가 읽기 전에는 pull되지 않는다.
+    // highWaterMark 0: not pulled until the consumer reads.
     const stream = new ReadableStream<Uint8Array>(
       {
         pull(controller) {
@@ -360,7 +360,7 @@ describe("input hardening", () => {
     expect(pulled).toBe(false);
   });
 
-  it("Content-Length 없이 스트림으로 보낸 본문이 상한을 넘으면 413", async () => {
+  it("a streamed body with no Content-Length is 413 once it exceeds the limit", async () => {
     const ctx = setup();
     const chunk = new Uint8Array(1024 * 1024);
     let sent = 0;
@@ -369,7 +369,7 @@ describe("input hardening", () => {
       pull(controller) {
         sent += chunk.byteLength;
         controller.enqueue(chunk);
-        // 끝없이 보낸다. 라우트가 상한에서 끊어야 한다.
+        // Sends forever. The route must cut it off at the limit.
       },
       cancel() {
         cancelled = true;

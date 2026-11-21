@@ -8,7 +8,7 @@ import { createGitHubOidcVerifier, GITHUB_ACTIONS_ISSUER, npmAudience } from "..
 import { routes } from "../../src/routes/index.ts";
 import { type AuthFlowFactory, createApp } from "../../src/routing/define.ts";
 
-/** auth 엔드포인트에 닿으면 안 되는 하네스(`createTestApp`, `createAuthApp`)가 쓰는 자리 채움. 부르면 테스트가 실패한다. */
+/** Placeholder used by harnesses that must not reach auth endpoints (`createTestApp`, `createAuthApp`). Calling it fails the test. */
 export const unusedAuthFlow: AuthFlowFactory = {
   deps: () => {
     throw new Error("this harness does not serve auth endpoints");
@@ -30,19 +30,19 @@ export const REDIRECT = "http://127.0.0.1:53682/";
 export const ORIGIN = "https://registry.test";
 
 interface FlowAppOptions {
-  /** 생략하면 `ACCESS`. null이면 Access 미설정. */
+  /** Omitted, `ACCESS`. Null means Access is not configured. */
   access?: AccessConfig | null;
   rateLimit?: "ok" | "limited" | "unavailable";
-  /** `REGISTRY_URL`. 생략하면 비워 두어 요청 origin(`ORIGIN`)을 쓴다. */
+  /** `REGISTRY_URL`. Omitted, left empty so the request origin (`ORIGIN`) is used. */
   registryUrl?: string;
 }
 
 /**
- * 실제 라우트 테이블과 게이트에 auth 엔드포인트용 의존만 바꿔 끼운 앱 (ADR-06 §6).
- * Access JWT는 테스트가 만든 RSA 키로 서명하고 같은 키의 로컬 JWKS로 검증한다(검증 코드는 실제 `createAccessVerifier`).
- * CI OIDC JWT도 테스트 키로 서명하고 같은 키의 로컬 JWKS로 검증한다(검증 코드는 실제 `createGitHubOidcVerifier`).
- * 토큰 저장소는 Bearer 인증과 auth 엔드포인트가 같은 in-memory 저장소를 쓴다.
- * `makeContext`(패키지 데이터 어댑터) 호출을 세어 auth 엔드포인트가 부르지 않는지 확인한다.
+ * An app that uses the real route table and gate, swapping in only the dependencies auth endpoints need (ADR-06 §6).
+ * Access JWTs are signed with an RSA key the test creates and verified with a local JWKS of the same key (verification code is the real `createAccessVerifier`).
+ * CI OIDC JWTs are also signed with a test key and verified with a local JWKS of the same key (verification code is the real `createGitHubOidcVerifier`).
+ * Bearer authentication and the auth endpoints share one in-memory token store.
+ * Counts `makeContext` (package-data adapter) calls to confirm auth endpoints do not call it.
  */
 export async function createFlowApp(options: FlowAppOptions = {}) {
   const { publicKey, privateKey } = await generateKeyPair("RS256");
@@ -84,7 +84,7 @@ export async function createFlowApp(options: FlowAppOptions = {}) {
   return {
     store,
     calls,
-    /** Access가 붙여 주는 JWT를 흉내 낸다. `claims`로 덮어쓰고 `null`을 주면 그 클레임을 뺀다. */
+    /** Imitates the JWT Access attaches. Overlays `claims`; `null` drops that claim. */
     async accessJwt(
       claims: Record<string, unknown> = {},
       options: { issuer?: string; audience?: string; expiresIn?: string | number; key?: CryptoKey } = {},
@@ -102,8 +102,8 @@ export async function createFlowApp(options: FlowAppOptions = {}) {
         .sign(options.key ?? privateKey);
     },
     /**
-     * GitHub Actions가 npm에 주는 OIDC JWT를 흉내 낸다. 기본값은 `acme/ui`의 `release.yml`, GitHub-hosted runner다.
-     * `claims`로 덮어쓰고 `null`을 주면 그 클레임을 뺀다.
+     * Imitates the OIDC JWT GitHub Actions gives npm. Defaults are `acme/ui`'s `release.yml` and a GitHub-hosted runner.
+     * Overlays `claims`; `null` drops that claim.
      */
     async oidcJwt(
       claims: Record<string, unknown> = {},

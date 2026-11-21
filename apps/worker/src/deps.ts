@@ -3,9 +3,9 @@ import type { AuthDeps, RegistryDeps } from "@minpm/registry-core";
 import { R2BindingBlobStore } from "@minpm/storage-r2";
 
 /**
- * 구체 저장소 어댑터를 조립하는 유일한 지점 (§2.3).
- * 인증용(`createAuthDeps`)과 패키지 데이터용(`createRegistryDeps`)을 나눈 것은 INV-4의 경계다.
- * 인증 단계는 토큰 저장소만 만들고, 패키지 데이터 어댑터는 인증을 통과한 뒤에만 만든다.
+ * The only place that wires concrete storage adapters (§2.3).
+ * Splitting auth (`createAuthDeps`) from package data (`createRegistryDeps`) is the INV-4 boundary.
+ * The auth step builds only the token store; package-data adapters are built only after authentication succeeds.
  */
 export function createAuthDeps(env: Env): AuthDeps {
   return {

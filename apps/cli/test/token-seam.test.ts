@@ -3,11 +3,11 @@ import { generateToken, resolveTokenExpiry } from "@minpm/registry-core";
 import { describe, expect, it } from "vitest";
 
 /**
- * `minpm token ...`(F5)가 의존하는 두 경계를 고정한다. 운영자 CLI는 토큰을 로컬에서 만들고(`generateToken`)
- * 해시만 `wrangler d1 execute`로 D1에 쓴다(`token-sql`). 구현이 채워지면 이 파일에 실제 명령 테스트를 더한다.
+ * Pins the two boundaries `minpm token ...` (F5) depends on. The operator CLI creates the token locally (`generateToken`)
+ * and writes only the hash to D1 via `wrangler d1 execute` (`token-sql`). Once the implementation lands, add real command tests to this file.
  */
 describe("token CLI seams", () => {
-  it("token-sql과 token 도메인 함수를 CLI에서 import할 수 있다", () => {
+  it("can import token-sql and the token domain functions from the CLI", () => {
     for (const fn of [insertTokenSql, listTokensSql, revokeTokenSql, revokeTokensBySubjectSql]) {
       expect(typeof fn).toBe("function");
     }

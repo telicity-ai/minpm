@@ -1,6 +1,6 @@
 import { jsonResponse } from "../http.ts";
 
-/** `npm ping`은 200과 JSON 본문만 확인한다. */
+/** `npm ping` only checks for 200 and a JSON body. */
 export function ping(): Response {
   return jsonResponse({});
 }

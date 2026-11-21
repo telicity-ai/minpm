@@ -1,6 +1,6 @@
 /**
- * publish 테스트용 빌더. 웹 표준 API만 쓰고 다른 파일을 import하지 않는다.
- * Workers(Miniflare)와 Node 테스트에 그대로 복사해 쓸 수 있어야 한다.
+ * Builders for publish tests. Uses only web-standard APIs and imports no other file.
+ * Must be copyable as-is into Workers (Miniflare) and Node tests.
  */
 
 export interface TarEntry {
@@ -8,9 +8,9 @@ export interface TarEntry {
   content?: string | Uint8Array;
   type?: "file" | "dir" | "symlink" | "hardlink";
   linkname?: string;
-  /** 이 엔트리 앞에 pax 확장 헤더(`x`)를 붙인다. 예: `{ path: "package/../evil" }` */
+  /** Prepends a pax extended header (`x`) to this entry. Example: `{ path: "package/../evil" }` */
   pax?: Record<string, string>;
-  /** 이 엔트리 앞에 GNU long name 헤더(`L`)를 붙인다. */
+  /** Prepends a GNU long-name header (`L`) to this entry. */
   longName?: string;
 }
 
@@ -24,7 +24,7 @@ function writeString(block: Uint8Array, offset: number, value: string, max: numb
   block.set(encoder.encode(value).subarray(0, max), offset);
 }
 
-/** ustar 헤더 한 블록. checksum을 계산해 넣는다. */
+/** One ustar header block. Computes and writes the checksum. */
 export function tarHeader(path: string, size: number, typeflag: string, linkname = ""): Uint8Array {
   const block = new Uint8Array(512);
   writeString(block, 0, path, 100);
@@ -46,7 +46,7 @@ export function tarHeader(path: string, size: number, typeflag: string, linkname
   return block;
 }
 
-/** 헤더의 checksum 필드를 현재 내용에 맞게 다시 쓴다. 필드를 직접 고친 헤더를 만들 때 쓴다. */
+/** Rewrites the header checksum field to match the current contents. Used when building a header whose fields were edited by hand. */
 export function fixChecksum(header: Uint8Array): Uint8Array {
   header.fill(0x20, 148, 156);
   let sum = 0;
@@ -57,15 +57,15 @@ export function fixChecksum(header: Uint8Array): Uint8Array {
   return header;
 }
 
-/** pax 확장(`x`) 또는 전역(`g`) 헤더 블록과 레코드 본문. */
+/** Pax extended (`x`) or global (`g`) header block plus the record body. */
 export function paxEntry(records: Record<string, string>, typeflag: "x" | "g" = "x"): Uint8Array {
   const data = paxRecords(records);
   return join([tarHeader("PaxHeader", data.length, typeflag), padded(data)]);
 }
 
 /**
- * 작은 레코드(`comment=xxx`)로 본문을 정확히 `bodyBytes` 바이트 채운 pax(`x`/`g`) 엔트리.
- * 메타 엔트리 크기 상한과 누적 상한을 시험할 때 쓴다. `bodyBytes`는 20 이상이어야 한다.
+ * A pax (`x`/`g`) entry whose body is filled to exactly `bodyBytes` with small records (`comment=xxx`).
+ * Used to test the metadata-entry size limit and the cumulative limit. `bodyBytes` must be at least 20.
  */
 export function paxFillerEntry(bodyBytes: number, typeflag: "x" | "g" = "x"): Uint8Array {
   const record = (length: number) => {
@@ -75,7 +75,7 @@ export function paxFillerEntry(bodyBytes: number, typeflag: "x" | "g" = "x"): Ui
   const parts: Uint8Array[] = [];
   let remaining = bodyBytes;
   while (remaining > 0) {
-    // 마지막 레코드가 20바이트보다 작아지지 않게 남은 양에 따라 길이를 정한다.
+    // Pick the length from what remains so the last record does not drop below 20 bytes.
     const length = remaining >= 140 ? 100 : remaining;
     parts.push(record(length));
     remaining -= length;
@@ -84,13 +84,13 @@ export function paxFillerEntry(bodyBytes: number, typeflag: "x" | "g" = "x"): Ui
   return join([tarHeader("PaxHeader", data.length, typeflag), padded(data)]);
 }
 
-/** GNU long name(`L`) 헤더 블록과 본문. 본문은 `name` + NUL이다. */
+/** GNU long-name (`L`) header block and body. The body is `name` plus NUL. */
 export function longNameBlocks(name: string): Uint8Array {
   const data = encoder.encode(`${name}\0`);
   return join([tarHeader("././@LongLink", data.length, "L"), padded(data)]);
 }
 
-/** 파일 엔트리(헤더 + 512 경계로 채운 본문)를 만든다. */
+/** Builds a file entry (header plus a body padded to a 512-byte boundary). */
 export function fileBlocks(path: string, content: string | Uint8Array = ""): Uint8Array {
   const data = toBytes(content);
   return join([tarHeader(path, data.length, "0"), padded(data)]);
@@ -128,7 +128,7 @@ function paxRecords(records: Record<string, string>): Uint8Array {
   return join(parts);
 }
 
-/** 엔트리 목록으로 ustar tar 바이트를 만든다(압축 안 함). 끝에 0 블록 두 개를 붙인다. */
+/** Builds ustar tar bytes from an entry list (uncompressed). Appends two zero blocks. */
 export function tarBytes(entries: TarEntry[]): Uint8Array {
   const parts: Uint8Array[] = [];
   for (const entry of entries) {
@@ -174,14 +174,14 @@ export async function gzip(data: Uint8Array): Promise<Uint8Array> {
   );
 }
 
-/** 기본 tarball: `package/package.json` 하나. */
+/** Default tarball: a single `package/package.json`. */
 export async function buildTarball(entries?: TarEntry[]): Promise<Uint8Array> {
   return gzip(tarBytes(entries ?? [{ path: "package/package.json", content: '{"name":"x"}' }]));
 }
 
 /**
- * 압축폭탄 tarball: 파일 헤더 하나(선언 크기 `declaredSize`)와 총 `unpackedBytes`만큼의 0을 청크 스트림으로 gzip한다.
- * 풀린 전체를 메모리에 올리지 않는다.
+ * Decompression-bomb tarball: gzips a chunk stream of one file header (declared size `declaredSize`) and `unpackedBytes` of zeros.
+ * Does not hold the unpacked whole in memory.
  */
 export async function buildBombTarball(unpackedBytes: number, declaredSize = unpackedBytes): Promise<Uint8Array> {
   const chunkSize = 1024 * 1024;
@@ -230,21 +230,21 @@ export async function sha1Hex(data: Uint8Array): Promise<string> {
 export interface PublishBodyOptions {
   name: string;
   version: string;
-  /** 기본: `buildTarball()` */
+  /** Default: `buildTarball()` */
   tarball?: Uint8Array;
-  /** 기본: `{ latest: version }`. `null`이면 `dist-tags` 필드를 뺀다. */
+  /** Default: `{ latest: version }`. `null` omits the `dist-tags` field. */
   distTags?: Record<string, string> | null;
-  /** `versions[version]`에 덮어쓸 필드. `dist`도 여기서 바꾼다. */
+  /** Fields overwritten onto `versions[version]`. `dist` is changed here too. */
   manifest?: Record<string, unknown>;
-  /** attachment 파일명. 기본: npm 클라이언트 형태 `<name>-<version>.tgz` */
+  /** Attachment filename. Default: the npm client shape `<name>-<version>.tgz` */
   attachmentName?: string;
-  /** attachment 객체에 덮어쓸 필드 (`data`, `length`, `content_type`) */
+  /** Fields overwritten onto the attachment object (`data`, `length`, `content_type`) */
   attachment?: Record<string, unknown>;
-  /** 본문 최상위에 덮어쓸 필드. `undefined`로 두면 그 필드를 뺀다. */
+  /** Fields overwritten onto the top level of the body. `undefined` omits that field. */
   body?: Record<string, unknown>;
 }
 
-/** libnpmpublish가 보내는 형태의 PUT 본문을 만든다. integrity·shasum은 tarball에서 계산한다. */
+/** Builds a PUT body in the shape libnpmpublish sends. integrity and shasum are computed from the tarball. */
 export async function buildPublishBody(options: PublishBodyOptions): Promise<Record<string, unknown>> {
   const { name, version } = options;
   const tarball = options.tarball ?? (await buildTarball());

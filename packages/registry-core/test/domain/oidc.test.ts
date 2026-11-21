@@ -22,7 +22,7 @@ const claims = (overrides: Partial<GitHubOidcClaims> = {}): GitHubOidcClaims => 
 const policy = { owner: "acme", repository: "ui", workflow: "release.yml", environment: null };
 
 describe("workflowFileOf", () => {
-  it("caller workflow의 파일 이름을 꺼낸다", () => {
+  it("extracts the caller workflow file name", () => {
     expect(workflowFileOf(claims())).toBe("release.yml");
     expect(workflowFileOf(claims({ workflowRef: "acme/ui/.github/workflows/publish.yaml@refs/tags/v1.0.0" }))).toBe(
       "publish.yaml",
@@ -30,24 +30,24 @@ describe("workflowFileOf", () => {
   });
 
   it.each([
-    ["다른 저장소의 workflow", "acme/other/.github/workflows/release.yml@refs/heads/main"],
-    ["저장소 이름이 접두사만 같은 경우", "acme/ui-kit/.github/workflows/release.yml@refs/heads/main"],
-    ["하위 디렉터리", "acme/ui/.github/workflows/nested/release.yml@refs/heads/main"],
-    ["ref 없음", "acme/ui/.github/workflows/release.yml"],
-    ["파일 이름 없음", "acme/ui/.github/workflows/@refs/heads/main"],
-    ["workflows 디렉터리 밖", "acme/ui/release.yml@refs/heads/main"],
-  ])("%s는 null", (_name, workflowRef) => {
+    ["workflow in another repository", "acme/other/.github/workflows/release.yml@refs/heads/main"],
+    ["repository name shares only a prefix", "acme/ui-kit/.github/workflows/release.yml@refs/heads/main"],
+    ["subdirectory", "acme/ui/.github/workflows/nested/release.yml@refs/heads/main"],
+    ["no ref", "acme/ui/.github/workflows/release.yml"],
+    ["no file name", "acme/ui/.github/workflows/@refs/heads/main"],
+    ["outside the workflows directory", "acme/ui/release.yml@refs/heads/main"],
+  ])("%s is null", (_name, workflowRef) => {
     expect(workflowFileOf(claims({ workflowRef }))).toBeNull();
   });
 });
 
 describe("matchesTrustPolicy", () => {
-  it("owner, repository, workflow가 같으면 맞는다. environment를 비우면 검사하지 않는다", () => {
+  it("matches when owner, repository, and workflow are the same. An empty environment is not checked", () => {
     expect(matchesTrustPolicy(claims(), policy)).toBe(true);
     expect(matchesTrustPolicy(claims({ environment: null }), policy)).toBe(true);
   });
 
-  it("environment를 지정하면 같아야 한다", () => {
+  it("when environment is set it must be equal", () => {
     const withEnv = { ...policy, environment: "release" };
     expect(matchesTrustPolicy(claims(), withEnv)).toBe(true);
     expect(matchesTrustPolicy(claims({ environment: "staging" }), withEnv)).toBe(false);
@@ -56,7 +56,7 @@ describe("matchesTrustPolicy", () => {
 
   it.each([
     [
-      "owner가 다름",
+      "owner differs",
       claims({
         repositoryOwner: "evil",
         repository: "evil/ui",
@@ -64,22 +64,22 @@ describe("matchesTrustPolicy", () => {
       }),
     ],
     [
-      "저장소가 다름",
+      "repository differs",
       claims({ repository: "acme/other", workflowRef: "acme/other/.github/workflows/release.yml@refs/heads/main" }),
     ],
-    ["workflow가 다름", claims({ workflowRef: "acme/ui/.github/workflows/ci.yml@refs/heads/main" })],
+    ["workflow differs", claims({ workflowRef: "acme/ui/.github/workflows/ci.yml@refs/heads/main" })],
     [
-      "대소문자가 다름",
+      "case differs",
       claims({ repository: "acme/UI", workflowRef: "acme/UI/.github/workflows/release.yml@refs/heads/main" }),
     ],
-    ["repository_owner와 repository가 어긋남", claims({ repositoryOwner: "other" })],
-  ])("%s면 맞지 않는다", (_name, value) => {
+    ["repository_owner and repository disagree", claims({ repositoryOwner: "other" })],
+  ])("does not match when %s", (_name, value) => {
     expect(matchesTrustPolicy(value, policy)).toBe(false);
   });
 });
 
 describe("parseGitHubTrustPolicy", () => {
-  it("owner/repository를 나누고 값은 바꾸지 않는다", () => {
+  it("splits owner/repository and does not rewrite the values", () => {
     expect(parseGitHubTrustPolicy({ repository: "Acme-Org/ui.js", workflow: "release.yml" })).toEqual({
       ok: true,
       value: { owner: "Acme-Org", repository: "ui.js", workflow: "release.yml", environment: null },
@@ -93,19 +93,19 @@ describe("parseGitHubTrustPolicy", () => {
   });
 
   it.each([
-    ["owner 없음", { repository: "ui", workflow: "release.yml" }],
-    ["슬래시가 둘", { repository: "acme/ui/x", workflow: "release.yml" }],
-    ["owner가 -로 시작", { repository: "-acme/ui", workflow: "release.yml" }],
-    ["owner에 _", { repository: "ac_me/ui", workflow: "release.yml" }],
-    ["저장소가 ..", { repository: "acme/..", workflow: "release.yml" }],
-    ["저장소에 공백", { repository: "acme/my ui", workflow: "release.yml" }],
-    ["workflow에 경로", { repository: "acme/ui", workflow: ".github/workflows/release.yml" }],
-    ["workflow 확장자", { repository: "acme/ui", workflow: "release.json" }],
-    ["빈 environment", { repository: "acme/ui", workflow: "release.yml", environment: "" }],
-    ["앞뒤 공백 environment", { repository: "acme/ui", workflow: "release.yml", environment: " prod" }],
-    ["제어 문자 environment", { repository: "acme/ui", workflow: "release.yml", environment: "pr\nod" }],
-    ["긴 environment", { repository: "acme/ui", workflow: "release.yml", environment: "e".repeat(256) }],
-  ])("%s는 거부한다", (_name, input) => {
+    ["no owner", { repository: "ui", workflow: "release.yml" }],
+    ["two slashes", { repository: "acme/ui/x", workflow: "release.yml" }],
+    ["owner starts with -", { repository: "-acme/ui", workflow: "release.yml" }],
+    ["owner contains _", { repository: "ac_me/ui", workflow: "release.yml" }],
+    ["repository is ..", { repository: "acme/..", workflow: "release.yml" }],
+    ["repository contains a space", { repository: "acme/my ui", workflow: "release.yml" }],
+    ["workflow contains a path", { repository: "acme/ui", workflow: ".github/workflows/release.yml" }],
+    ["workflow extension", { repository: "acme/ui", workflow: "release.json" }],
+    ["empty environment", { repository: "acme/ui", workflow: "release.yml", environment: "" }],
+    ["environment with surrounding spaces", { repository: "acme/ui", workflow: "release.yml", environment: " prod" }],
+    ["environment with a control character", { repository: "acme/ui", workflow: "release.yml", environment: "pr\nod" }],
+    ["long environment", { repository: "acme/ui", workflow: "release.yml", environment: "e".repeat(256) }],
+  ])("%s is rejected", (_name, input) => {
     expect(parseGitHubTrustPolicy(input).ok).toBe(false);
   });
 });

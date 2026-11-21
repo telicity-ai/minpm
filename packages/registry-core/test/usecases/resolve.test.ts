@@ -17,9 +17,9 @@ interface SeedOptions {
   manifest?: Record<string, unknown>;
   now?: Date;
   tags?: string[];
-  /** true면 reserve만 하고 commit하지 않는다 (STAGING). */
+  /** When true, only reserve and do not commit (STAGING). */
   staging?: boolean;
-  /** true면 blob을 저장하지 않는다 (메타데이터에만 있다). */
+  /** When true, do not store the blob (it exists only in metadata). */
   skipBlob?: boolean;
 }
 
@@ -28,7 +28,7 @@ async function sha1Hex(bytes: Uint8Array): Promise<string> {
   return [...digest].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** 포트 공개 메서드만으로 버전을 심는다. FAILED 상태는 in-memory 포트에 만드는 공개 메서드가 없어(M3) 테스트하지 않는다. */
+/** Seeds a version using only public port methods. FAILED is not tested because the in-memory ports have no public method that creates it (M3). */
 async function seed(deps: RegistryDeps, options: SeedOptions) {
   const name = options.name ?? "@acme/ui";
   const bytes = new TextEncoder().encode(options.body ?? `tarball-${name}-${options.version}`);
@@ -65,7 +65,7 @@ async function readAll(stream: ReadableStream<Uint8Array>): Promise<string> {
 }
 
 describe("getPackument", () => {
-  it("전체 packument: dist 세 필드, time, dist-tags, 버전 순서, manifest의 다른 필드를 담는다", async () => {
+  it("full packument: includes the three dist fields, time, dist-tags, version order, and the manifest's other fields", async () => {
     const deps = createMemoryDeps();
     const a = await seed(deps, {
       version: "1.0.0",
@@ -105,7 +105,7 @@ describe("getPackument", () => {
     expect(result?.lastModified).toEqual(new Date("2026-02-01T00:00:00.000Z"));
   });
 
-  it("dist.tarball은 하위 경로가 있는 registryUrl 기준이다", async () => {
+  it("dist.tarball is relative to a registryUrl that has a subpath", async () => {
     const deps = createMemoryDeps();
     await seed(deps, { version: "1.0.0" });
     const registryUrl = new URL("https://example.com/registry/");
@@ -113,7 +113,7 @@ describe("getPackument", () => {
     expect(doc.versions["1.0.0"]?.dist.tarball).toBe("https://example.com/registry/@acme/ui/-/ui-1.0.0.tgz");
   });
 
-  it("unscoped 패키지의 tarball URL", async () => {
+  it("tarball URL of an unscoped package", async () => {
     const deps = createMemoryDeps();
     await seed(deps, { name: "left-pad", version: "2.0.0" });
     const result = await getPackument(deps, {
@@ -125,15 +125,15 @@ describe("getPackument", () => {
     expect(doc.versions["2.0.0"]?.dist.tarball).toBe("https://registry.test/left-pad/-/left-pad-2.0.0.tgz");
   });
 
-  it("축약 packument: 설치에 필요한 필드만 남기고 modified를 둔다", async () => {
+  it("abbreviated packument: keeps only the fields needed to install, and sets modified", async () => {
     const deps = createMemoryDeps();
     await seed(deps, {
       version: "1.0.0",
       manifest: {
         name: "@acme/ui",
         version: "1.0.0",
-        description: "빠져야 함",
-        readme: "빠져야 함",
+        description: "must be omitted",
+        readme: "must be omitted",
         scripts: { build: "tsc", postinstall: "node setup.js" },
         dependencies: { a: "^1.0.0" },
         peerDependencies: { react: "*" },
@@ -169,12 +169,12 @@ describe("getPackument", () => {
     expect(v1).not.toHaveProperty("description");
     expect(v1).not.toHaveProperty("readme");
 
-    // manifest에 없는 필드는 만들지 않는다. install 스크립트가 없으면 hasInstallScript도 없다.
+    // Fields absent from the manifest are not invented. Without an install script, hasInstallScript is absent too.
     const v2 = doc.versions["1.1.0"];
     expect(Object.keys(v2 ?? {}).sort()).toEqual(["dist", "name", "version"]);
   });
 
-  it("manifest의 hasInstallScript: true는 그대로 true", async () => {
+  it("hasInstallScript: true on the manifest stays true", async () => {
     const deps = createMemoryDeps();
     await seed(deps, { version: "1.0.0", manifest: { name: "@acme/ui", version: "1.0.0", hasInstallScript: true } });
     const doc = (await getPackument(deps, { pkg: ui, format: "abbreviated", registryUrl: REGISTRY }))
@@ -182,7 +182,7 @@ describe("getPackument", () => {
     expect(doc.versions["1.0.0"]?.hasInstallScript).toBe(true);
   });
 
-  it("hasInstallScript: preinstall만, install만 있어도 true이고 없으면 키가 없다", async () => {
+  it("hasInstallScript is true for preinstall alone or install alone, and the key is absent otherwise", async () => {
     const deps = createMemoryDeps();
     await seed(deps, {
       version: "1.0.0",
@@ -197,7 +197,7 @@ describe("getPackument", () => {
     expect(doc.versions["1.2.0"]).not.toHaveProperty("hasInstallScript");
   });
 
-  it("ETag: 같은 상태면 같고 형식·registryUrl·updatedAt이 다르면 달라지며 약한 ETag다", async () => {
+  it("ETag: equal for the same state, different when format, registryUrl, or updatedAt differs, and weak", async () => {
     const deps = createMemoryDeps();
     await seed(deps, { version: "1.0.0" });
     const etag = async (format: "full" | "abbreviated", registryUrl = REGISTRY) =>
@@ -213,18 +213,18 @@ describe("getPackument", () => {
     expect(await etag("full")).not.toBe(full);
   });
 
-  it("없는 패키지는 null", async () => {
+  it("a missing package is null", async () => {
     const deps = createMemoryDeps();
     expect(await getPackument(deps, { pkg: ui, format: "full", registryUrl: REGISTRY })).toBeNull();
   });
 
-  it("STAGING 버전만 있는 패키지는 null", async () => {
+  it("a package with only a STAGING version is null", async () => {
     const deps = createMemoryDeps();
     await seed(deps, { version: "1.0.0", staging: true });
     expect(await getPackument(deps, { pkg: ui, format: "full", registryUrl: REGISTRY })).toBeNull();
   });
 
-  it("AVAILABLE과 STAGING이 섞이면 AVAILABLE만 담는다", async () => {
+  it("when AVAILABLE and STAGING are mixed, only AVAILABLE is included", async () => {
     const deps = createMemoryDeps();
     await seed(deps, { version: "1.0.0" });
     await seed(deps, { version: "2.0.0", staging: true });
@@ -235,7 +235,7 @@ describe("getPackument", () => {
 });
 
 describe("getVersionManifest", () => {
-  it("AVAILABLE 버전의 manifest를 dist와 함께 돌려준다", async () => {
+  it("returns an AVAILABLE version's manifest together with dist", async () => {
     const deps = createMemoryDeps();
     const seeded = await seed(deps, {
       version: "1.0.0",
@@ -253,7 +253,7 @@ describe("getVersionManifest", () => {
     });
   });
 
-  it("없는 버전, STAGING 버전, dist-tag 이름은 null", async () => {
+  it("a missing version, a STAGING version, and a dist-tag name are null", async () => {
     const deps = createMemoryDeps();
     await seed(deps, { version: "1.0.0" });
     await seed(deps, { version: "2.0.0", staging: true });
@@ -266,7 +266,7 @@ describe("getVersionManifest", () => {
 describe("getTarball", () => {
   const body = "0123456789";
 
-  it("전체 본문과 크기·etag·integrity를 돌려주고 range는 없다", async () => {
+  it("returns the full body, size, etag, and integrity, and has no range", async () => {
     const deps = createMemoryDeps();
     const seeded = await seed(deps, { version: "1.0.0", body });
     const result = await getTarball(deps, { pkg: ui, version: "1.0.0" });
@@ -280,9 +280,9 @@ describe("getTarball", () => {
 
   it.each([
     ["offset+length", { offset: 2, length: 3 }, "234", { offset: 2, length: 3 }],
-    ["offset만", { offset: 7 }, "789", { offset: 7, length: 3 }],
+    ["offset only", { offset: 7 }, "789", { offset: 7, length: 3 }],
     ["suffix", { suffix: 4 }, "6789", { offset: 6, length: 4 }],
-  ])("범위 요청: %s", async (_label, range, expected, resolved) => {
+  ])("range request: %s", async (_label, range, expected, resolved) => {
     const deps = createMemoryDeps();
     await seed(deps, { version: "1.0.0", body });
     const result = await getTarball(deps, { pkg: ui, version: "1.0.0", range });
@@ -292,10 +292,10 @@ describe("getTarball", () => {
   });
 
   it.each([
-    ["offset이 크기 이상", { offset: 10 }],
+    ["offset at or past the size", { offset: 10 }],
     ["length 0", { offset: 0, length: 0 }],
     ["suffix 0", { suffix: 0 }],
-  ])("만족 불가 범위는 416 RegistryError: %s", async (_label, range) => {
+  ])("an unsatisfiable range is 416 RegistryError: %s", async (_label, range) => {
     const deps = createMemoryDeps();
     await seed(deps, { version: "1.0.0", body });
     const error = await getTarball(deps, { pkg: ui, version: "1.0.0", range }).catch((e: unknown) => e);
@@ -303,14 +303,14 @@ describe("getTarball", () => {
     expect((error as RegistryError).status).toBe(416);
   });
 
-  it("없는 버전과 STAGING 버전은 null", async () => {
+  it("a missing version and a STAGING version are null", async () => {
     const deps = createMemoryDeps();
     await seed(deps, { version: "2.0.0", staging: true });
     expect(await getTarball(deps, { pkg: ui, version: "9.9.9" })).toBeNull();
     expect(await getTarball(deps, { pkg: ui, version: "2.0.0" })).toBeNull();
   });
 
-  it("메타데이터에는 있는데 blob이 없으면 RegistryError가 아닌 오류로 reject한다", async () => {
+  it("rejects with an error that is not a RegistryError when metadata exists but the blob does not", async () => {
     const deps = createMemoryDeps();
     await seed(deps, { version: "1.0.0", skipBlob: true });
     const error = await getTarball(deps, { pkg: ui, version: "1.0.0" }).catch((e: unknown) => e);

@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 
 metadataStoreContract("d1", () => new D1MetadataStore(env.DB));
 
-// worker는 storage-ports를 직접 의존하지 않으므로 오류는 클래스 대신 name으로 확인한다.
-// 계약 스위트가 다루지 못하는 D1 고유 동작. D1 상태가 테스트 간 공유되므로 패키지 이름을 매번 새로 만들고 테이블을 비우지 않는다.
+// The worker does not depend on storage-ports directly, so errors are checked by name instead of class.
+// D1-specific behavior the contract suite cannot cover. D1 state is shared across tests, so each test makes a new package name and does not clear tables.
 describe("D1MetadataStore (D1 specifics)", () => {
   const T0 = new Date("2026-01-01T00:00:00.000Z");
   const LEASE_MS = 60_000;
@@ -44,7 +44,7 @@ describe("D1MetadataStore (D1 specifics)", () => {
     return { store, name, reserve, commit, versionRow, markFailed };
   }
 
-  it("FAILED 행은 새 reservation으로 넘겨받고 versions.id는 유지되며, 이전 reservation의 commit은 거부된다", async () => {
+  it("a FAILED row is taken over by a new reservation, versions.id is kept, and the previous reservation's commit is rejected", async () => {
     const { reserve, commit, versionRow, markFailed } = setup();
     const first = await reserve("1.0.0");
     const before = await versionRow("1.0.0");
@@ -62,14 +62,14 @@ describe("D1MetadataStore (D1 specifics)", () => {
     await commit("1.0.0", second.reservationId);
   });
 
-  it("FAILED 행에 대한 commit은 ReservationLostError", async () => {
+  it("commit of a FAILED row is ReservationLostError", async () => {
     const { reserve, commit, markFailed } = setup();
     const r = await reserve("1.0.0");
     await markFailed("1.0.0");
     await expect(commit("1.0.0", r.reservationId)).rejects.toMatchObject({ name: "ReservationLostError" });
   });
 
-  it("STAGING 버전만 있는 패키지에 updateTag하면 PackageNotFoundError", async () => {
+  it("updateTag on a package that has only a STAGING version is PackageNotFoundError", async () => {
     const { store, name, reserve } = setup();
     await reserve("1.0.0");
     await expect(
@@ -80,7 +80,7 @@ describe("D1MetadataStore (D1 specifics)", () => {
     });
   });
 
-  it("이미 있는 패키지에 다른 visibility로 reserve해도 packages.visibility는 바뀌지 않는다", async () => {
+  it("reserving an existing package with a different visibility does not change packages.visibility", async () => {
     const { store, name, reserve, commit } = setup();
     await reserve("1.0.0", T0, "private");
     const second = await reserve("2.0.0", T0, "public");
@@ -88,7 +88,7 @@ describe("D1MetadataStore (D1 specifics)", () => {
     expect((await store.resolvePackage(name))?.visibility).toBe("private");
   });
 
-  it("conflict로 실패한 reserve는 기존 행을 바꾸지 않는다", async () => {
+  it("a reserve that fails with a conflict does not change the existing row", async () => {
     const { reserve, versionRow } = setup();
     const first = await reserve("1.0.0", T0, "private", "first");
     const before = await versionRow("1.0.0");
@@ -100,7 +100,7 @@ describe("D1MetadataStore (D1 specifics)", () => {
     expect(after).toMatchObject({ reservation_id: first.reservationId, blob_key: "blobs/first.tgz" });
   });
 
-  it("멱등 commit 재호출은 dist-tag를 다시 덮어쓰지 않는다", async () => {
+  it("an idempotent commit replay does not overwrite the dist-tag again", async () => {
     const { store, name, reserve, commit } = setup();
     const r1 = await reserve("1.0.0");
     await commit("1.0.0", r1.reservationId, ["latest"], at(1000));
@@ -113,7 +113,7 @@ describe("D1MetadataStore (D1 specifics)", () => {
     expect(pkg?.updatedAt).toEqual(at(3000));
   });
 
-  it("낡은 reservation의 commit이 거부되면 dist_tags와 packages.updated_at은 바뀌지 않는다", async () => {
+  it("when a stale reservation's commit is rejected, dist_tags and packages.updated_at do not change", async () => {
     const { store, name, reserve, commit, versionRow } = setup();
     const published = await reserve("1.0.0");
     await commit("1.0.0", published.reservationId, ["latest"], at(1000));
@@ -129,7 +129,7 @@ describe("D1MetadataStore (D1 specifics)", () => {
       env.DB.prepare("SELECT updated_at FROM packages WHERE name = ?1").bind(name).first<{ updated_at: number }>();
     const updatedAtBefore = await updatedAtRow();
 
-    // A가 1.1.0을 예약하고 임대가 만료되어 B가 인수한다. 행은 STAGING이고 reservation_id는 B다.
+    // A reserves 1.1.0 and the lease expires, so B takes it over. The row is STAGING and reservation_id is B's.
     const a = await reserve("1.1.0", at(2000), "private", "a");
     const b = await reserve("1.1.0", at(2000 + LEASE_MS), "private", "b");
     expect(b.reservationId).not.toBe(a.reservationId);
@@ -145,12 +145,12 @@ describe("D1MetadataStore (D1 specifics)", () => {
     expect(await updatedAtRow()).toEqual(updatedAtBefore);
     expect(await versionRow("1.1.0")).toMatchObject({ status: "STAGING", reservation_id: b.reservationId });
 
-    // 거부된 시도가 B의 commit을 막지 않는다.
+    // The rejected attempt does not block B's commit.
     await commit("1.1.0", b.reservationId, ["latest"], at(300_000));
     expect((await store.resolvePackage(name))?.distTags).toEqual({ latest: "1.1.0" });
   });
 
-  it("dist-tag가 AVAILABLE이 아닌 버전을 가리키는 행이 있어도 resolvePackage는 노출하지 않는다", async () => {
+  it("resolvePackage does not expose a dist-tag row that points at a version that is not AVAILABLE", async () => {
     const { store, name, reserve, commit, versionRow } = setup();
     const r1 = await reserve("1.0.0");
     await commit("1.0.0", r1.reservationId, ["latest"], at(1000));

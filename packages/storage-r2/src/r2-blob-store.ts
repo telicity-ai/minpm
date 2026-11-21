@@ -8,19 +8,19 @@ import {
   type StoredBlob,
 } from "@minpm/storage-ports";
 
-/** 조건부 put이 실패했는데 그 사이 객체가 지워지는 경쟁이 반복될 때 put을 다시 시도하는 최대 횟수 */
+/** Max retries when a conditional put fails because the object was deleted in between */
 const MAX_PUT_ATTEMPTS = 3;
 
 /**
- * Workers R2 binding 기반 BlobStore (§2.3).
+ * BlobStore on the Workers R2 binding (§2.3).
  *
- * 계약은 `storage-ports/src/blob-store.ts`, 검증은 `blobStoreContract`다.
+ * Contract: `storage-ports/src/blob-store.ts`. Verified by `blobStoreContract`.
  *
- * - putIfAbsent: 크기·SHA-512는 R2를 부르기 전에 직접 검사한다. 키가 이미 있을 때 R2가 조건 검사와 해시 검증 중
- *   무엇을 먼저 하는지 보장되지 않기 때문이다. 그 뒤 `onlyIf: { etagDoesNotMatch: "*" }`로 원자적으로 생성하고
- *   (조건 실패는 `null`), 무결성 값은 customMetadata에 기록한다.
- * - R2에 `sha512` 옵션도 함께 넘겨 저장소가 받은 바이트를 다시 검증하게 한다. 이 검증이 실패하면 입력 오류가 아니라
- *   전송·저장 장애이므로 BlobIntegrityError로 바꾸지 않고 그대로 던진다.
+ * - putIfAbsent: check size and SHA-512 locally before calling R2. When the key already exists, R2 does not
+ *   guarantee whether the condition check or the hash check runs first. Then create atomically with
+ *   `onlyIf: { etagDoesNotMatch: "*" }` (a failed condition is `null`) and record integrity in customMetadata.
+ * - Also pass the `sha512` option so the store re-checks the bytes it received. If that check fails it is a transport or
+ *   storage failure, not a bad input, so throw it as-is instead of BlobIntegrityError.
  */
 export class R2BindingBlobStore implements BlobStore {
   readonly #bucket: R2Bucket;
@@ -52,7 +52,7 @@ export class R2BindingBlobStore implements BlobStore {
       if (existing) {
         return { status: "exists", head: toHead(existing) };
       }
-      // 조건이 실패했지만 그 사이 객체가 지워졌다. 처음부터 다시 시도한다.
+      // The condition failed, but the object was deleted in between. Retry from the start.
     }
     throw new Error(`blob ${key}: conditional put kept failing while the object was deleted concurrently`);
   }
@@ -62,8 +62,8 @@ export class R2BindingBlobStore implements BlobStore {
       const object = await this.#bucket.get(key);
       return object ? { ...toHead(object), body: object.body } : null;
     }
-    // R2는 객체 크기를 벗어난 범위에 오류를 던지지만 포트 계약은 끝까지로 줄이는 것이다.
-    // 그래서 범위 요청마다 head로 크기를 먼저 얻어 직접 계산한다 (blob은 불변이라 크기가 달라지지 않는다).
+    // R2 errors on a range past the object size, but the port contract clamps to the end.
+    // So each range request heads the size first and computes the range itself (blobs are immutable, so the size does not change).
     const head = await this.#bucket.head(key);
     if (!head) {
       return null;

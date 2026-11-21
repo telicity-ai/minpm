@@ -1,6 +1,6 @@
 /**
- * 포트 계약 테스트 스위트. 어댑터(D1, R2)와 in-memory 구현이 같은 스위트를 통과해야 한다.
- * vitest의 describe/it을 호출하므로 테스트 파일에서만 import한다.
+ * Port contract test suite. Adapters (D1, R2) and the in-memory implementation must pass the same suite.
+ * Calls vitest's describe/it, so import it only from test files.
  */
 export {
   type AuthStoreFixture,

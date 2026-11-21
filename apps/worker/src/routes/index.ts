@@ -10,34 +10,34 @@ import { authorizeDecision, authorizePage } from "./web-authorize.ts";
 import { whoami } from "./whoami.ts";
 
 /**
- * §4.1 MVP HTTP 라우트. 경로 규칙은 registry.npmjs.org와 같다.
+ * §4.1 MVP HTTP routes. Path rules match registry.npmjs.org.
  *
  *   GET    /{name}                               packument
  *   PUT    /{name}                               publish
- *   GET    /{name}/{version}                     버전 manifest
+ *   GET    /{name}/{version}                     version manifest
  *   GET    /@scope/name/-/name-1.0.0.tgz         tarball (unscoped: /name/-/name-1.0.0.tgz)
- *   GET    /-/package/{name}/dist-tags           dist-tag 목록
- *   PUT    /-/package/{name}/dist-tags/{tag}     dist-tag 설정
- *   DELETE /-/package/{name}/dist-tags/{tag}     dist-tag 삭제
+ *   GET    /-/package/{name}/dist-tags           dist-tag list
+ *   PUT    /-/package/{name}/dist-tags/{tag}     set a dist-tag
+ *   DELETE /-/package/{name}/dist-tags/{tag}     delete a dist-tag
  *
- * `minpm login` (ADR-06 §3, §6). 토큰 없이 받고 auth 상태만 다룬다. 핸들러는 패키지 데이터 포트를 받지 않는다.
+ * `minpm login` (ADR-06 §3, §6). Accepted without a token and touches only auth state. Handlers do not receive the package-data port.
  *
- *   GET    /-/web/authorize                      승인 화면 (Cloudflare Access JWT 필요)
- *   POST   /-/web/authorize                      승인·거부 (Cloudflare Access JWT 필요)
- *   POST   /-/auth/token                         일회용 code → 토큰 교환 (rate limit)
+ *   GET    /-/web/authorize                      approval page (Cloudflare Access JWT required)
+ *   POST   /-/web/authorize                      approve or deny (Cloudflare Access JWT required)
+ *   POST   /-/auth/token                         one-time code → token exchange (rate limit)
  *
- * CI OIDC 교환 (npm trusted publishing, ADR-07). 토큰 없이 받고, 게이트가 OIDC JWT를 검증한다.
+ * CI OIDC exchange (npm trusted publishing, ADR-07). Accepted without a token; the gate verifies the OIDC JWT.
  *
- *   POST   /-/npm/v1/oidc/token/exchange/package/{name}   OIDC JWT → 그 패키지 전용 publish 토큰 (rate limit)
+ *   POST   /-/npm/v1/oidc/token/exchange/package/{name}   OIDC JWT → publish token for that package only (rate limit)
  *
- * {name}은 `@scope%2fname`(npm 클라이언트 기본)과 `@scope/name`을 모두 받는다. 두 형태는 라우팅 전에
- * `toRoutingPath()`가 한 세그먼트(`:name`)로 합치므로 여기서는 이름 형태를 신경 쓰지 않는다.
+ * {name} accepts both `@scope%2fname` (the npm client default) and `@scope/name`. Before routing,
+ * `toRoutingPath()` collapses both forms into one segment (`:name`), so this file does not care about the name form.
  *
- * 이 파일은 선언만 한다. 모든 라우트는 `permission`을 반드시 적는다 (INV-4, fail-closed).
- * `permission: null`인 auth 엔드포인트는 `auth`도 적는다. 그래야 게이트가 패키지 데이터 어댑터를 만들지 않는다.
+ * This file only declares routes. Every route must state `permission` (INV-4, fail-closed).
+ * Auth endpoints with `permission: null` also state `auth`, so the gate does not build package-data adapters.
  */
 
-/** 예약 세그먼트 `-` 하나만 제외한 경로 세그먼트. `/-/ping`, `/{name}/-/{file}`과 겹치지 않게 한다. */
+/** A path segment excluding the reserved segment `-` alone, so it does not overlap `/-/ping` or `/{name}/-/{file}`. */
 const SEGMENT = "(?!-(?:/|$))[^/]+";
 const NAME = `:name{${SEGMENT}}`;
 const VERSION = `:version{${SEGMENT}}`;

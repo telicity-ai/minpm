@@ -8,7 +8,7 @@ import type {
 } from "@minpm/storage-ports";
 
 /**
- * AuthStore 계약의 참조 구현. `add`와 `addTrustedPublisher`는 운영자 CLI의 D1 쓰기를 대신하는 테스트 도우미다.
+ * Reference implementation of the AuthStore contract. `add` and `addTrustedPublisher` are test helpers that stand in for the operator CLI's D1 writes.
  */
 export class InMemoryAuthStore implements AuthStore {
   readonly #tokens = new Map<string, TokenRecord>();
@@ -83,7 +83,7 @@ export class InMemoryAuthStore implements AuthStore {
     this.#tokens.set(record.publicId, normalized(record));
   }
 
-  /** 정책을 기록하고 붙은 id를 돌려준다. */
+  /** Records the policy and returns the assigned id. */
   addTrustedPublisher(record: Omit<TrustedPublisherRecord, "id">): TrustedPublisherRecord {
     const stored = { ...structuredClone(record), id: this.#nextPublisherId++ };
     this.#publishers.push(stored);
@@ -91,7 +91,7 @@ export class InMemoryAuthStore implements AuthStore {
   }
 }
 
-/** 계약대로 grants의 각 목록을 중복 없이 정렬해 둔다. */
+/** Sorts each grants list without duplicates, as the contract requires. */
 function normalized(record: TokenRecord): TokenRecord {
   const copy = structuredClone(record);
   if (copy.grants !== null) {

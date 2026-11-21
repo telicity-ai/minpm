@@ -1,5 +1,5 @@
-# 커밋 메시지가 Conventional Commits를 따르는지 검사한다 (commitlint.config.ts).
-# `bun run`은 로컬 node_modules/.bin만 찾으므로 레지스트리에서 내려받지 않는다.
+# Checks that commit messages follow Conventional Commits (commitlint.config.ts).
+# `bun run` looks only in the local node_modules/.bin, so it does not download from the registry.
 commit-msg:
   commands:
     commitlint:

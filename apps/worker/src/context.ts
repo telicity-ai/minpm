@@ -3,23 +3,23 @@ import type { AuthDeps, GitHubOidcClaims, PackageName, Principal, RegistryDeps }
 export interface RequestContext {
   request: Request;
   env: Env;
-  /** 인증을 통과한 뒤에만 만들어진다 (INV-4). */
+  /** Created only after authentication succeeds (INV-4). */
   deps: RegistryDeps;
-  /** 인증된 호출자. `permission: null`(공개) 라우트에서는 null이다. */
+  /** Authenticated caller. Null on `permission: null` (public) routes. */
   principal: Principal | null;
-  /** dist.tarball 등 공개 URL의 기준. REGISTRY_URL, 없으면 요청 origin. pathname은 `/`로 끝난다. */
+  /** Base for public URLs such as dist.tarball. REGISTRY_URL, or the request origin. pathname always ends with `/`. */
   registryUrl: URL;
 }
 
-/** Cloudflare Access가 로그인시키고 Worker가 JWT 서명을 검증한 사람 (ADR-06 §1). */
+/** Person signed in by Cloudflare Access whose JWT signature the Worker verified (ADR-06 §1). */
 export interface AccessIdentity {
   email: string;
 }
 
 /**
- * `auth: "flow"` 라우트의 핸들러가 받는 값 (ADR-06 §6).
- * auth 상태 포트(`AuthDeps`)만 있다. 패키지 데이터 포트(`RegistryDeps`)와 바인딩(`env`)은 없으므로
- * 이 핸들러는 R2와 D1의 패키지 테이블에 닿을 수 없다 (INV-4 예외의 경계).
+ * Value received by handlers of `auth: "flow"` routes (ADR-06 §6).
+ * Only the auth-state port (`AuthDeps`) is present. There is no package-data port (`RegistryDeps`) or bindings (`env`),
+ * so this handler cannot reach R2 or the D1 package tables (the boundary of the INV-4 exception).
  */
 export interface FlowContext {
   request: Request;
@@ -27,14 +27,14 @@ export interface FlowContext {
   registryUrl: URL;
 }
 
-/** `auth: "access"` 라우트의 핸들러가 받는 값. 게이트가 Access JWT를 검증한 뒤에만 만든다. */
+/** Value received by handlers of `auth: "access"` routes. Created only after the gate verifies the Access JWT. */
 export interface AccessContext extends FlowContext {
   identity: AccessIdentity;
 }
 
 /**
- * `auth: "oidc"` 라우트(CI OIDC 교환, ADR-07)의 핸들러가 받는 값.
- * 게이트가 패키지 이름과 OIDC JWT 서명·`iss`·`aud`·`exp`를 검증한 뒤에만 만든다.
+ * Value received by handlers of `auth: "oidc"` routes (CI OIDC exchange, ADR-07).
+ * Created only after the gate verifies the package name and the OIDC JWT signature, `iss`, `aud`, and `exp`.
  */
 export interface OidcContext extends FlowContext {
   pkg: PackageName;

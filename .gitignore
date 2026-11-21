@@ -3,13 +3,13 @@ dist/
 coverage/
 *.tsbuildinfo
 
-# Wrangler / Miniflare 로컬 상태
+# Wrangler / Miniflare local state
 .wrangler/
 .dev.vars
 .dev.vars.*
 !.dev.vars.example
 
-# 백업 export 결과물
+# Backup export output
 exports/
 
 .DS_Store

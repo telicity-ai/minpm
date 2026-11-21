@@ -6,13 +6,13 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 /**
- * 실제 npm 클라이언트 e2e 하네스.
+ * E2E harness for the real npm client.
  *
- * - 레지스트리: 임시 디렉터리의 wrangler.jsonc로 `wrangler dev`(로컬 D1·R2)를 띄운다. `apps/worker/.wrangler`를 쓰지 않는다.
- * - 토큰: 실제 CLI(`minpm token create`)로 발급한다.
- * - 격리: 자식 프로세스에는 허용 목록 환경변수만 넘기고 HOME·npm 설정·캐시를 임시 경로로 돌린다.
- *   사용자의 ~/.npmrc, 상위 프로세스의 npm_config_*·NODE_AUTH_TOKEN, Cloudflare 자격 증명은 닿지 않는다.
- * - 비밀(pepper·토큰)은 이 실행이 만든 값만 쓰고, 출력·오류 메시지에서는 마스킹한다.
+ * - Registry: `wrangler dev` (local D1 and R2) from a wrangler.jsonc in a temp directory. Does not use `apps/worker/.wrangler`.
+ * - Tokens: issued by the real CLI (`minpm token create`).
+ * - Isolation: child processes get only an allowlisted env, and HOME, npm config, and cache point at temp paths.
+ *   The user's ~/.npmrc, the parent process's npm_config_* and NODE_AUTH_TOKEN, and Cloudflare credentials are not visible.
+ * - Secrets (pepper and tokens) are only values this run created, and they are masked in output and error messages.
  */
 
 const E2E_DIR = resolve(import.meta.dirname, "../..");
@@ -34,24 +34,24 @@ export interface Registry {
   readonly port: number;
   readonly url: string;
   readonly origin: string;
-  /** 비밀을 `***`로 바꾼다. */
+  /** Replaces secrets with `***`. */
   mask(text: string): string;
-  /** 실제 CLI로 토큰을 발급한다. */
+  /** Issues a token with the real CLI. */
   createToken(options: {
     label: string;
     permission: "read" | "publish" | "admin";
     scopes?: string[];
   }): Promise<IssuedToken>;
   revokeToken(id: string): Promise<void>;
-  /** 이 레지스트리만 바라보는 npm 호출. token이 null이면 인증 헤더 없이 보낸다. */
-  /** `env`는 허용 목록 환경에 더할 값이다(예: CI OIDC 흉내). */
+  /** npm invocation aimed only at this registry. A null token sends no auth header. */
+  /** `env` is merged into the allowlisted environment (for example, a CI OIDC stand-in). */
   npm(
     args: string[],
     options: { cwd: string; token: string | null; cache?: string; env?: Record<string, string> },
   ): Promise<RunResult>;
-  /** 임시 디렉터리를 만든다(레지스트리 root 아래). */
+  /** Creates a temp directory (under the registry root). */
   mkdir(name: string): Promise<string>;
-  /** wrangler dev 로그의 끝부분(마스킹됨). */
+  /** Tail of the wrangler dev log (masked). */
   logTail(): string;
   stop(): Promise<void>;
 }
@@ -62,7 +62,7 @@ export interface IssuedToken {
   label: string;
 }
 
-/** 허용 목록 환경. npm_config_*, NODE_AUTH_TOKEN, CLOUDFLARE_*, TOKEN_PEPPER 등은 넘기지 않는다. */
+/** Allowlisted environment. Does not pass npm_config_*, NODE_AUTH_TOKEN, CLOUDFLARE_*, TOKEN_PEPPER, and the like. */
 function cleanEnv(root: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const key of ["PATH", "LANG", "LC_ALL", "TZ", "SYSTEMROOT", "TMPDIR"]) {
@@ -135,7 +135,7 @@ function portIsOpen(port: number): Promise<boolean> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** apps/worker/wrangler.jsonc에서 compatibility_date를 읽는다(설정이 늘 같은 날짜를 쓰게). */
+/** Reads compatibility_date from apps/worker/wrangler.jsonc (so config always uses that date). */
 async function compatibilityDate(): Promise<string> {
   const text = await readFile(join(REPO, "apps/worker/wrangler.jsonc"), "utf8");
   const match = /"compatibility_date"\s*:\s*"(\d{4}-\d{2}-\d{2})"/.exec(text);
@@ -151,7 +151,7 @@ async function waitForReady(url: string, child: ChildProcess, exited: () => bool
       const response = await fetch(`${url}-/ping`, { signal: AbortSignal.timeout(2000) });
       if (response.status === 200) return;
     } catch {
-      // 아직 준비되지 않았다.
+      // Not ready yet.
     }
     await sleep(250);
   }
@@ -181,7 +181,7 @@ export async function startRegistry(): Promise<Registry> {
     const pepper = randomBytes(32).toString("hex");
     secrets.add(pepper);
     await writeFile(join(root, "pepper.txt"), `${pepper}\n`, { mode: 0o600 });
-    // wrangler dev는 설정 파일 디렉터리의 .dev.vars를 읽는다.
+    // wrangler dev reads .dev.vars from the config file's directory.
     await writeFile(join(root, ".dev.vars"), `TOKEN_PEPPER=${pepper}\n`, { mode: 0o600 });
 
     const config = join(root, "wrangler.jsonc");
@@ -193,7 +193,7 @@ export async function startRegistry(): Promise<Registry> {
           main: join(REPO, "apps/worker/src/index.ts"),
           compatibility_date: await compatibilityDate(),
           vars: { REGISTRY_URL: "" },
-          // 배포 계약과 같다. 없으면 auth 엔드포인트(/-/auth/token, OIDC 교환)는 503으로 닫힌다 (ADR-06 §6).
+          // Same as the deploy contract. Without it, auth endpoints (/-/auth/token, OIDC exchange) fail closed with 503 (ADR-06 §6).
           ratelimits: [{ name: "AUTH_RATE_LIMIT", namespace_id: "1001", simple: { limit: 100, period: 60 } }],
           r2_buckets: [{ binding: "BLOBS", bucket_name: "minpm-blobs" }],
           d1_databases: [
@@ -231,7 +231,7 @@ export async function startRegistry(): Promise<Registry> {
     const origin = `http://127.0.0.1:${port}`;
     const url = `${origin}/`;
 
-    // 프로세스 그룹으로 띄워 workerd 자식까지 한 번에 종료한다.
+    // Spawn in a process group so the workerd child is stopped with it.
     child = spawn(
       process.execPath,
       [
@@ -264,7 +264,7 @@ export async function startRegistry(): Promise<Registry> {
 
     const cli = async (args: string[]): Promise<RunResult> =>
       run(process.execPath, [TSX_BIN, CLI_ENTRY, ...args], {
-        // CLI는 cwd에서 위로 올라가며 node_modules/.bin/wrangler를 찾는다.
+        // The CLI walks up from cwd looking for node_modules/.bin/wrangler.
         cwd: E2E_DIR,
         env,
         timeoutMs: 120_000,
@@ -332,7 +332,7 @@ export async function startRegistry(): Promise<Registry> {
             try {
               process.kill(-started.pid, "SIGTERM");
             } catch {
-              // 이미 종료됨.
+              // Already exited.
             }
             const deadline = Date.now() + 15_000;
             while (!exited && Date.now() < deadline) await sleep(100);
@@ -340,7 +340,7 @@ export async function startRegistry(): Promise<Registry> {
               try {
                 process.kill(-started.pid, "SIGKILL");
               } catch {
-                // 이미 종료됨.
+                // Already exited.
               }
             }
           }
@@ -357,7 +357,7 @@ export async function startRegistry(): Promise<Registry> {
       try {
         process.kill(-child.pid, "SIGKILL");
       } catch {
-        // 이미 종료됨.
+        // Already exited.
       }
     }
     await cleanup();
@@ -369,7 +369,7 @@ export function sha512Integrity(bytes: Uint8Array): string {
   return `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
 }
 
-/** 임시 프로젝트 디렉터리에 package.json과 파일을 쓴다. */
+/** Writes package.json and files into a temp project directory. */
 export async function writeProject(
   dir: string,
   manifest: Record<string, unknown>,

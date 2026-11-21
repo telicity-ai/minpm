@@ -17,7 +17,7 @@ import {
   withTargetOptions,
 } from "../token/wrangler.ts";
 
-/** 명령이 바깥 세계에 닿는 지점. 테스트는 가짜를 주입한다. */
+/** Where the command touches the outside world. Tests inject fakes. */
 export interface TrustCommandDeps {
   runWrangler: RunWrangler;
   now(): Date;
@@ -60,14 +60,14 @@ async function guarded(name: string, deps: TrustCommandDeps, body: () => Promise
   }
 }
 
-/** 게시 대상 이름이므로 신규 패키지 규칙으로 검증한다. */
+/** A publish target, so validate it with the new-package name rules. */
 function packageNameOf(raw: string): string {
   const parsed = parsePackageName(raw, "publish");
   if (!parsed.ok) throw new CliError(`Invalid package name "${sanitizeText(raw)}": ${parsed.errors.join("; ")}`);
   return parsed.value.name;
 }
 
-/** 신뢰 정책을 등록한다 (ADR-07 §4). 패키지가 아직 없어도 된다. */
+/** Registers a trust policy (ADR-07 §4). The package does not have to exist yet. */
 export async function addTrust(options: AddOptions, deps: TrustCommandDeps): Promise<number> {
   return guarded("add", deps, async () => {
     const target = targetOf(options);
@@ -172,7 +172,7 @@ export async function removeTrust(options: RemoveOptions, deps: TrustCommandDeps
       return 1;
     }
     deps.stdout(`Removed trusted publisher ${options.id} for ${cell(row.package_name)}\n`);
-    // 정책을 지워도 이미 발급한 토큰(최대 15분)은 남는다 (ADR-07 §5).
+    // Removing a policy leaves tokens already issued (at most 15 minutes) in place (ADR-07 §5).
     deps.stderr(
       "Tokens already issued through this policy stay valid until they expire (15 minutes). Revoke them now with `minpm token revoke --subject <sub>`.\n",
     );
@@ -181,8 +181,8 @@ export async function removeTrust(options: RemoveOptions, deps: TrustCommandDeps
 }
 
 /**
- * CI OIDC 교환의 신뢰 정책 관리 (ADR-07 §8). npmjs.com trusted publisher와 같은 모양이다.
- * 정책이 있으면 그 workflow의 `npm publish`가 장기 토큰 없이 그 패키지에 게시할 수 있다. D1에는 `wrangler d1 execute`로 쓴다.
+ * Manages trust policies for the CI OIDC exchange (ADR-07 §8). Same shape as an npmjs.com trusted publisher.
+ * With a policy, that workflow's `npm publish` can publish the package without a long-lived token. Writes to D1 via `wrangler d1 execute`.
  */
 export function registerTrust(program: Command, deps: TrustCommandDeps = defaultDeps): void {
   const trust = program

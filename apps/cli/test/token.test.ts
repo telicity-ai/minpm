@@ -18,15 +18,15 @@ const HASH = "0123456789abcdef".repeat(4);
 const NOW = new Date("2026-01-01T00:00:00.000Z");
 const DAY = 86_400_000;
 
-// 테스트 안에서 TOKEN_TTL_DAYS 규칙을 흉내 낸다. 실제 구현은 F3(registry-core)가 맡는다.
+// Mimics the TOKEN_TTL_DAYS rules inside the test. The real implementation belongs to F3 (registry-core).
 const TTL = {
   read: { default: 90, max: 180 },
   publish: { default: 30, max: 90 },
   admin: { default: 7, max: 30 },
 } as const;
 
-// wrangler d1 execute --json 의 실제 형태(4.161.0 --local 확인): 문장마다 { results, success, meta }.
-// 로컬 모드의 meta에는 changes가 없어 revoke는 `RETURNING public_id`로 돌아온 행 수를 센다.
+// Actual shape of `wrangler d1 execute --json` (checked on 4.161.0 --local): one { results, success, meta } per statement.
+// Local mode's meta has no changes, so revoke counts the rows returned by `RETURNING public_id`.
 const ok = (results: Record<string, unknown>[] = []) => ({ results, success: true, meta: { duration: 0 } });
 const json = (...statements: ReturnType<typeof ok>[]) => JSON.stringify(statements);
 
@@ -61,10 +61,10 @@ function harness(overrides: Partial<TokenCommandDeps> = {}, wrangler: Partial<Wr
 
 const sqlOf = (calls: string[][]) => calls[0]?.at(-1) ?? "";
 
-describe("token create 실패 안내와 --subject", () => {
+describe("token create failure guidance and --subject", () => {
   const hint = "may have been written";
 
-  it("wrangler 호출 뒤 실패하면 public id와 확인·회수 안내를 낸다(원문은 없다)", async () => {
+  it("after a failure past the wrangler call, reports the public id and how to check and revoke (no plaintext)", async () => {
     for (const wrangler of [{ exitCode: 1, stderr: "boom" }, { stdout: "not json" }]) {
       const h = harness({}, wrangler);
       expect(await createToken({ label: "ci" }, h.deps)).toBe(1);
@@ -76,7 +76,7 @@ describe("token create 실패 안내와 --subject", () => {
     }
   });
 
-  it("wrangler를 시작하지 못한 실패에는 안내가 없고 stdout이 비어 있다", async () => {
+  it("a failure to start wrangler has no guidance and empty stdout", async () => {
     const h = harness({}, () => {
       throw new WranglerNotStartedError("wrangler was not found.");
     });
@@ -91,7 +91,7 @@ describe("token create 실패 안내와 --subject", () => {
     expect(l.err()).toContain("wrangler was not found.");
   });
 
-  it("wrangler 호출 전 실패에는 안내가 없다", async () => {
+  it("a failure before the wrangler call has no guidance", async () => {
     const cases: [Parameters<typeof createToken>[0], Partial<TokenCommandDeps>][] = [
       [{ label: "" }, {}],
       [{ label: "ci", expiresIn: "0" }, {}],
@@ -107,7 +107,7 @@ describe("token create 실패 안내와 --subject", () => {
     }
   });
 
-  it("빈 --subject는 create·revoke 모두 오류이고 wrangler를 부르지 않는다", async () => {
+  it("an empty --subject is an error for both create and revoke and does not call wrangler", async () => {
     const c = harness();
     expect(await createToken({ label: "ci", subject: "  " }, c.deps)).toBe(1);
     expect(c.calls).toHaveLength(0);
@@ -117,14 +117,14 @@ describe("token create 실패 안내와 --subject", () => {
     expect(r.err()).toContain("--subject");
   });
 
-  it("--subject는 trim해서 쓴다", async () => {
+  it("trims --subject before use", async () => {
     const h = harness();
     await createToken({ label: "ci", subject: " bob " }, h.deps);
     expect(sqlOf(h.calls)).toContain("'bob'");
   });
 });
 
-describe("--database / --config 검증", () => {
+describe("--database / --config validation", () => {
   async function run(argv: string[], h: ReturnType<typeof harness>) {
     const program = new Command().exitOverride();
     registerToken(program, h.deps);
@@ -136,7 +136,7 @@ describe("--database / --config 검증", () => {
   }
 
   it.each(["-x", "--remote", "--file=/etc/passwd", "", "a b", "a;b"])(
-    "create/list/revoke는 --database %j 를 거부한다",
+    "create/list/revoke reject --database %j",
     async (database) => {
       for (const call of [
         (h: ReturnType<typeof harness>) => createToken({ label: "ci", database }, h.deps),
@@ -153,7 +153,7 @@ describe("--database / --config 검증", () => {
   );
 
   it.each(["DB", "minpm-db", "minpm_db", "123e4567-e89b-12d3-a456-426614174000"])(
-    "--database %s 는 통과한다",
+    "--database %s is accepted",
     async (database) => {
       const h = harness();
       expect(await createToken({ label: "ci", database }, h.deps)).toBe(0);
@@ -161,7 +161,7 @@ describe("--database / --config 검증", () => {
     },
   );
 
-  it("--config가 -로 시작하면 거부하고 정상 경로는 통과한다", async () => {
+  it("rejects a --config that starts with - and accepts a normal path", async () => {
     for (const config of ["-c", "--remote", "-"]) {
       const h = harness();
       expect(await listTokens({ config }, h.deps)).toBe(1);
@@ -175,7 +175,7 @@ describe("--database / --config 검증", () => {
     expect(good.calls[0]).toContain("./wrangler.jsonc");
   });
 
-  it("commander는 --database -x 도 --database=-x 도 값으로 받으며 둘 다 검증에서 거부된다", async () => {
+  it("commander takes both --database -x and --database=-x as values, and validation rejects both", async () => {
     for (const argv of [
       ["list", "--database", "-x"],
       ["list", "--database=-x"],
@@ -188,14 +188,14 @@ describe("--database / --config 검증", () => {
   });
 });
 
-describe("relativeTime 경계", () => {
+describe("relativeTime boundaries", () => {
   const at = (ms: number) => relativeTime(new Date(NOW.getTime() + ms), NOW);
-  it("정확히 같거나 ±1ms는 1분 미만 표기이고 같으면 expired다", () => {
+  it("exactly equal or ±1ms is the under-one-minute label, and equal is expired", () => {
     expect(at(0)).toBe("expired <1m ago");
     expect(at(1)).toBe("in <1m");
     expect(at(-1)).toBe("expired <1m ago");
   });
-  it("59초/60초, 시간·일 전환", () => {
+  it("59s/60s and the hour and day transitions", () => {
     expect(at(59_000)).toBe("in <1m");
     expect(at(60_000)).toBe("in 1m");
     expect(at(-60_000)).toBe("expired 1m ago");
@@ -208,7 +208,7 @@ describe("relativeTime 경계", () => {
 });
 
 describe("token create", () => {
-  it("wrangler를 shell 없이 인자 배열로 호출한다(remote 기본, database 기본 DB)", async () => {
+  it("calls wrangler with an argument array and no shell (remote by default, database defaults to DB)", async () => {
     const h = harness();
     expect(await createToken({ label: "ci" }, h.deps)).toBe(0);
     expect(h.calls).toHaveLength(1);
@@ -216,7 +216,7 @@ describe("token create", () => {
     expect(h.calls[0]?.at(-2)).toBe("--command");
   });
 
-  it("--database, --local, --config를 반영한다", async () => {
+  it("applies --database, --local, and --config", async () => {
     const h = harness();
     await createToken({ label: "ci", database: "minpm-db", local: true, config: "w.jsonc" }, h.deps);
     expect(h.calls[0]).toEqual([
@@ -232,7 +232,7 @@ describe("token create", () => {
     ]);
   });
 
-  it("SQL에는 해시와 public id만 있고 원문·secret·pepper는 없다", async () => {
+  it("SQL has only the hash and public id, not the plaintext, secret, or pepper", async () => {
     const h = harness();
     await createToken({ label: "ci" }, h.deps);
     const sql = sqlOf(h.calls);
@@ -244,7 +244,7 @@ describe("token create", () => {
     expect(sql).toContain("'cli'");
   });
 
-  it("stdout은 원문 한 줄뿐이고 stderr에는 원문·해시·pepper가 없다", async () => {
+  it("stdout is only the plaintext line, and stderr has no plaintext, hash, or pepper", async () => {
     const h = harness();
     await createToken({ label: "ci", permission: "publish" }, h.deps);
     expect(h.out()).toBe(`${TOKEN}\n`);
@@ -253,7 +253,7 @@ describe("token create", () => {
     expect(h.err()).toContain("cannot be shown again");
   });
 
-  it("옵션을 생략하면 resolveTokenExpiry에 undefined를 넘기고 권한별 기본 만료를 쓴다", async () => {
+  it("omitted options pass undefined to resolveTokenExpiry and use the per-permission default expiry", async () => {
     const h = harness();
     await createToken({ label: "ci", permission: "admin" }, h.deps);
     expect(h.expiryArgs).toEqual([undefined]);
@@ -262,14 +262,14 @@ describe("token create", () => {
     expect(sql).toContain(String(NOW.getTime()));
   });
 
-  it("--expires-in 값을 정수로 넘긴다", async () => {
+  it("passes --expires-in as an integer", async () => {
     const h = harness();
     await createToken({ label: "ci", expiresIn: "10" }, h.deps);
     expect(h.expiryArgs).toEqual([10]);
     expect(sqlOf(h.calls)).toContain(String(NOW.getTime() + 10 * DAY));
   });
 
-  it("상한을 넘으면 실패하고 wrangler를 부르지 않으며 stdout이 비어 있다", async () => {
+  it("over the cap, fails without calling wrangler and with empty stdout", async () => {
     const h = harness();
     expect(await createToken({ label: "ci", permission: "admin", expiresIn: "31" }, h.deps)).toBe(1);
     expect(h.calls).toHaveLength(0);
@@ -277,14 +277,14 @@ describe("token create", () => {
     expect(h.err()).toContain("30 day limit");
   });
 
-  it.each(["0", "-1", "abc", "1.5", "", "01", "1e3"])("--expires-in %j 를 거부한다", async (value) => {
+  it.each(["0", "-1", "abc", "1.5", "", "01", "1e3"])("rejects --expires-in %j", async (value) => {
     const h = harness();
     expect(await createToken({ label: "ci", expiresIn: value }, h.deps)).toBe(1);
     expect(h.calls).toHaveLength(0);
     expect(h.out()).toBe("");
   });
 
-  it("pepper를 --pepper-file에서 읽고 끝 줄바꿈 하나만 제거한다", async () => {
+  it("reads the pepper from --pepper-file and strips only one trailing newline", async () => {
     const seen: string[] = [];
     const h = harness({
       env: {},
@@ -305,7 +305,7 @@ describe("token create", () => {
     expect(crlf.out()).toBe("abc\n");
   });
 
-  it("환경 변수 TOKEN_PEPPER를 쓰고, 없거나 비어 있으면 오류다", async () => {
+  it("uses the TOKEN_PEPPER env var, and errors when it is missing or empty", async () => {
     for (const env of [{}, { TOKEN_PEPPER: "" }]) {
       const h = harness({ env });
       expect(await createToken({ label: "ci" }, h.deps)).toBe(1);
@@ -324,7 +324,7 @@ describe("token create", () => {
     expect(await createToken({ label: "ci", pepperFile: "/p" }, missing.deps)).toBe(1);
   });
 
-  it("--scope 여러 개는 scope grant가 되고 생략하면 제한 없음('all')이다", async () => {
+  it("several --scope values become scope grants, and omitting them is unrestricted ('all')", async () => {
     const scoped = harness();
     await createToken({ label: "ci", scope: ["@acme", "@beta", "@acme"] }, scoped.deps);
     expect(sqlOf(scoped.calls)).toContain("'read', 'listed',");
@@ -338,13 +338,13 @@ describe("token create", () => {
     expect(bad.calls).toHaveLength(0);
   });
 
-  it("--subject를 기록한다", async () => {
+  it("records --subject", async () => {
     const h = harness();
     await createToken({ label: "ci", subject: "alice@example.com" }, h.deps);
     expect(sqlOf(h.calls)).toContain("'alice@example.com'");
   });
 
-  it("wrangler가 실패하면 원문을 어디에도 내지 않고 종료 코드 1이다", async () => {
+  it("when wrangler fails, prints the plaintext nowhere and exits 1", async () => {
     const h = harness({}, { exitCode: 1, stderr: "D1_ERROR: boom" });
     expect(await createToken({ label: "ci" }, h.deps)).toBe(1);
     expect(h.out()).toBe("");
@@ -352,13 +352,13 @@ describe("token create", () => {
     expect(h.err()).not.toContain(SECRET);
   });
 
-  it("wrangler 출력이 JSON이 아니어도 원문을 내지 않는다", async () => {
+  it("does not print the plaintext when wrangler output is not JSON", async () => {
     const h = harness({}, { stdout: "not json" });
     expect(await createToken({ label: "ci" }, h.deps)).toBe(1);
     expect(h.out()).toBe("");
   });
 
-  it("label의 작은따옴표는 이스케이프되고 줄바꿈은 사용자 오류다", async () => {
+  it("escapes a single quote in the label, and a newline is a user error", async () => {
     const h = harness();
     await createToken({ label: "o'brien" }, h.deps);
     expect(sqlOf(h.calls)).toContain("'o''brien'");
@@ -385,7 +385,7 @@ const row = (over: Record<string, unknown> = {}) => ({
 });
 
 describe("token list", () => {
-  it("표로 출력하고 상태·남은 기간을 계산한다", async () => {
+  it("prints a table and computes status and time remaining", async () => {
     const rows = [
       row(),
       row({
@@ -412,21 +412,21 @@ describe("token list", () => {
     expect(lines[4]).toContain("(in 5h)");
   });
 
-  it("알려지지 않은 열(token_hash)은 출력하지 않는다", async () => {
+  it("does not print an unknown column (token_hash)", async () => {
     const h = harness({}, { stdout: json(ok([row({ token_hash: HASH })])) });
     await listTokens({}, h.deps);
     expect(h.out()).not.toContain(HASH);
   });
 
-  it("제어 문자를 치환한다", async () => {
+  it("replaces control characters", async () => {
     const h = harness({}, { stdout: json(ok([row({ label: "evil\u001b[31mred\nx", subject: "s\u0007" })])) });
     await listTokens({}, h.deps);
-    // biome-ignore lint/suspicious/noControlCharactersInRegex: 제어 문자 부재를 확인한다
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: asserts that control characters are absent
     expect(h.out()).not.toMatch(/[\u0000-\u0009\u000b-\u001f]/);
     expect(h.out()).toContain("evil?[31mred?x");
   });
 
-  it("패키지 grant와 빈 목록을 구분해 보여 준다", async () => {
+  it("distinguishes package grants from an empty list", async () => {
     const rows = [
       row({ public_id: "oidcoidcoidc0001", grants_json: JSON.stringify([["package", "@acme/ui"]]) }),
       row({ public_id: "nothingallowed01", grants_json: "[]" }),
@@ -437,7 +437,7 @@ describe("token list", () => {
     expect(h.out()).toMatch(/nothingallowed01.*publish\s+\(none\)\s+active/);
   });
 
-  it("권한 열이 깨진 행도 표시하고 나머지는 정상 출력한다", async () => {
+  it("still prints a row with a broken permission column and prints the rest normally", async () => {
     const rows = [
       row({ permission: null, package_access: "weird" }),
       row({ public_id: "badgrants0000001", grants_json: "{broken" }),
@@ -450,7 +450,7 @@ describe("token list", () => {
     expect(h.out()).toContain("goodgoodgood0001");
   });
 
-  it("빈 목록과 JSON이 아닌 출력, wrangler 실패를 처리한다", async () => {
+  it("handles an empty list, non-JSON output, and a wrangler failure", async () => {
     const empty = harness({}, { stdout: json(ok([])) });
     expect(await listTokens({}, empty.deps)).toBe(0);
     expect(empty.out()).toBe("No tokens.\n");
@@ -464,10 +464,10 @@ describe("token list", () => {
 });
 
 describe("token revoke", () => {
-  // RETURNING public_id: 회수된 행이 results에 돌아온다(wrangler 4.161.0 local 확인 형태).
+  // RETURNING public_id: revoked rows come back in results (shape checked on wrangler 4.161.0 local).
   const returned = (...ids: string[]) => json(ok(ids.map((public_id) => ({ public_id }))));
 
-  it("id로 회수하고 SQL은 token-sql이 만든 그대로다", async () => {
+  it("revokes by id and the SQL is exactly what token-sql built", async () => {
     const h = harness({}, { stdout: returned(PUBLIC_ID) });
     expect(await revokeTokens({ id: PUBLIC_ID }, h.deps)).toBe(0);
     expect(sqlOf(h.calls)).toBe(revokeTokenSql(PUBLIC_ID, NOW));
@@ -475,14 +475,14 @@ describe("token revoke", () => {
     expect(h.out()).toBe("Revoked 1 token(s)\n");
   });
 
-  it("--subject로 회수하고 개수와 회수된 id를 보고한다(제어 문자 치환)", async () => {
+  it("revokes by --subject and reports the count and revoked ids (control characters replaced)", async () => {
     const h = harness({}, { stdout: returned("aaaa", "bb\u001bbb", "cccc") });
     expect(await revokeTokens({ subject: "alice" }, h.deps)).toBe(0);
     expect(sqlOf(h.calls)).toBe(revokeTokensBySubjectSql("alice", NOW));
     expect(h.out()).toBe("Revoked 3 token(s)\n  aaaa\n  bb?bb\n  cccc\n");
   });
 
-  it("id와 --subject를 둘 다 주거나 둘 다 없으면 오류이고 wrangler를 부르지 않는다", async () => {
+  it("giving both an id and --subject, or neither, is an error and does not call wrangler", async () => {
     for (const options of [{ id: PUBLIC_ID, subject: "a" }, {}]) {
       const h = harness();
       expect(await revokeTokens(options, h.deps)).toBe(1);
@@ -491,20 +491,20 @@ describe("token revoke", () => {
     }
   });
 
-  it("회수된 행이 0건이면 종료 코드 1이다", async () => {
+  it("exits 1 when zero rows were revoked", async () => {
     const h = harness({}, { stdout: returned() });
     expect(await revokeTokens({ id: "nope" }, h.deps)).toBe(1);
     expect(h.out()).toBe("");
     expect(h.err()).toContain("no matching");
   });
 
-  it("주입 문자열은 이스케이프되어 들어간다", async () => {
+  it("an injected string goes in escaped", async () => {
     const h = harness({}, { stdout: returned() });
     await revokeTokens({ subject: "x' OR '1'='1" }, h.deps);
     expect(sqlOf(h.calls)).toContain("'x'' OR ''1''=''1'");
   });
 
-  it("행에 public_id가 없으면 오류다", async () => {
+  it("errors when a row has no public_id", async () => {
     const h = harness({}, { stdout: json(ok([{ other: 1 }])) });
     expect(await revokeTokens({ id: PUBLIC_ID }, h.deps)).toBe(1);
   });
@@ -565,14 +565,14 @@ describe("registerToken (commander)", () => {
   });
 });
 
-describe("기본 wrangler 실행기 보조 함수", () => {
-  it("findLocalWrangler는 위로 올라가며 node_modules/.bin/wrangler를 찾는다", () => {
+describe("default wrangler executor helpers", () => {
+  it("findLocalWrangler walks up looking for node_modules/.bin/wrangler", () => {
     const found = findLocalWrangler("/a/b/c", (p) => p === "/a/node_modules/.bin/wrangler");
     expect(found).toBe("/a/node_modules/.bin/wrangler");
     expect(findLocalWrangler("/a/b", () => false)).toBeNull();
   });
 
-  it("envWithoutPepper는 TOKEN_PEPPER만 뺀다", () => {
+  it("envWithoutPepper removes only TOKEN_PEPPER", () => {
     expect(envWithoutPepper({ TOKEN_PEPPER: "x", PATH: "/bin" })).toEqual({ PATH: "/bin" });
   });
 });

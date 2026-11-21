@@ -4,7 +4,7 @@ import { resolveRegistryBase, stripBasePath } from "../src/registry-url.ts";
 const request = new URL("https://minpm-registry.example.workers.dev/@acme%2fui");
 
 describe("resolveRegistryBase", () => {
-  it("REGISTRY_URL이 비어 있으면 요청 origin", () => {
+  it("an empty REGISTRY_URL uses the request origin", () => {
     expect(resolveRegistryBase("", request)).toEqual({
       ok: true,
       base: new URL("https://minpm-registry.example.workers.dev/"),
@@ -25,7 +25,7 @@ describe("resolveRegistryBase", () => {
     "https://npm.example.com/?token=x",
     "https://npm.example.com/#x",
     "https://user:pass@npm.example.com/",
-  ])("%s는 설정 오류", (configured) => {
+  ])("%s is a config error", (configured) => {
     expect(resolveRegistryBase(configured, request)).toMatchObject({ ok: false });
   });
 });

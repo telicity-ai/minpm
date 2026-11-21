@@ -7,27 +7,27 @@ import {
 } from "@minpm/registry-core";
 
 /**
- * 테스트 전용 오라클. Hono로 옮기기 전에 쓰던 직접 만든 라우터를 그대로 남겨 둔 것이다.
+ * Test-only oracle. The hand-rolled router used before the move to Hono, left as it was.
  *
- * 프로덕션 코드에서는 쓰지 않는다. `routing.differential.test.ts`가 같은 입력을 이 라우터와 실제 Hono 파이프라인에
- * 넣어 결과가 같은지 비교한다. 이 파일은 "한 번만 디코딩", 예약 세그먼트, 405 같은 규칙의 기준이므로
- * 라우팅 규칙을 일부러 바꾸는 경우가 아니면 고치지 않는다.
+ * Not used in production code. `routing.differential.test.ts` feeds the same input to this router and the real Hono pipeline
+ * and compares the results. This file is the reference for rules such as "decode once", reserved segments, and 405,
+ * so do not change it unless a routing rule is being changed on purpose.
  *
- * §4.1 MVP HTTP 라우트. 경로 규칙은 registry.npmjs.org와 같다.
+ * §4.1 MVP HTTP routes. Path rules match registry.npmjs.org.
  *
  *   GET    /{name}                               packument
  *   PUT    /{name}                               publish
- *   GET    /{name}/{version}                     버전 manifest
+ *   GET    /{name}/{version}                     version manifest
  *   GET    /@scope/name/-/name-1.0.0.tgz         tarball (unscoped: /name/-/name-1.0.0.tgz)
- *   GET    /-/package/{name}/dist-tags           dist-tag 목록
- *   PUT    /-/package/{name}/dist-tags/{tag}     dist-tag 설정
- *   DELETE /-/package/{name}/dist-tags/{tag}     dist-tag 삭제
- *   POST   /-/npm/v1/oidc/token/exchange/package/{name}   CI OIDC 교환 (ADR-07)
+ *   GET    /-/package/{name}/dist-tags           dist-tag list
+ *   PUT    /-/package/{name}/dist-tags/{tag}     set a dist-tag
+ *   DELETE /-/package/{name}/dist-tags/{tag}     delete a dist-tag
+ *   POST   /-/npm/v1/oidc/token/exchange/package/{name}   CI OIDC exchange (ADR-07)
  *
- * {name}은 `@scope%2fname`(npm 클라이언트 기본)과 `@scope/name`을 모두 받는다.
+ * {name} accepts both `@scope%2fname` (the npm client default) and `@scope/name`.
  *
- * 이 파일은 HTTP 메서드와 경로를 Route로 바꾸는 컨트롤러 계층이다. 패키지 이름을 어떻게 읽고 검증하는지는
- * registry-core의 도메인 규칙(`splitPackagePath`, `parsePackageName`)이 정하고, 여기서는 직접 해석하지 않는다.
+ * This file is the controller layer that turns an HTTP method and path into a Route. How a package name is read and validated
+ * is decided by registry-core's domain rules (`splitPackagePath`, `parsePackageName`); this file does not interpret them itself.
  */
 export type Route =
   | { name: "ping" }
@@ -44,7 +44,7 @@ export type Route =
   | { name: "distTags.set"; pkg: PackageName; tag: string }
   | { name: "distTags.remove"; pkg: PackageName; tag: string };
 
-/** 라우트별 최소 권한. null은 인증 없이 허용한다. */
+/** Minimum permission per route. null allows the route without authentication. */
 export const ROUTE_PERMISSIONS: Record<Route["name"], Permission | null> = {
   ping: null,
   whoami: "read",
@@ -68,9 +68,9 @@ export type MatchResult =
   | { kind: "bad-request"; reason: string };
 
 /**
- * 인코딩된 원본 pathname을 `/`로 나눈 뒤 각 세그먼트를 정확히 한 번만 디코딩한다.
- * 프레임워크의 암묵적 디코딩에 기대지 않아 이중 디코딩(`%252f` → `/`)이 생기지 않는다 (§4.1, §10.2).
- * 패키지 이름은 npm 이름 규칙으로 검증한다. 게시는 신규 패키지 규칙, 나머지는 기존 패키지 규칙을 쓴다.
+ * Splits the encoded raw pathname on `/` and decodes each segment exactly once.
+ * It does not rely on the framework's implicit decoding, so double decoding (`%252f` → `/`) does not happen (§4.1, §10.2).
+ * Package names are validated with npm name rules. Publish uses the new-package rules; everything else uses the existing-package rules.
  */
 export function matchRoute(method: string, rawPathname: string): MatchResult {
   let segments: string[];
@@ -170,7 +170,7 @@ function route(r: Route): MatchResult {
 }
 
 function byMethod(method: string, routes: Record<string, () => MatchResult>): MatchResult {
-  // Object.hasOwn: `__proto__` 같은 메서드 이름이 프로토타입을 집어 오지 않게 한다.
+  // Object.hasOwn: a method name such as `__proto__` must not pick up the prototype.
   const match = Object.hasOwn(routes, method) ? routes[method] : undefined;
   return match ? match() : { kind: "method-not-allowed", allow: Object.keys(routes) };
 }

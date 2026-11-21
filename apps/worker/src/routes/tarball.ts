@@ -13,11 +13,11 @@ import { ifNoneMatchHits } from "./packument.ts";
 const PRIVATE_NO_STORE = "private, no-store";
 
 /**
- * GET/HEAD tarball 스트리밍 (§4.1).
+ * GET/HEAD tarball streaming (§4.1).
  *
- * 파일명에서 버전 부분만 꺼내 그대로 usecase에 넘긴다. 이 패키지의 파일명 형태가 아니면 404다.
- * 버전 형식 검사는 하지 않는다. AVAILABLE 버전만 조회되므로(없으면 404) 잘못된 버전도 같은 404다.
- * R2 목록으로 버전을 추론하지 않는다 (§3.1).
+ * Takes only the version part of the filename and passes it to the usecase as-is. A filename that is not this package's form is 404.
+ * The version format is not checked. Only AVAILABLE versions are looked up (otherwise 404), so a bad version is the same 404.
+ * Versions are not inferred from an R2 listing (§3.1).
  */
 export async function tarball(ctx: RequestContext, pkg: PackageName, filename: string): Promise<Response> {
   const version = versionFromTarballFilename(pkg, filename);
@@ -25,7 +25,7 @@ export async function tarball(ctx: RequestContext, pkg: PackageName, filename: s
     return errorResponse(404, "not found");
   }
   const isHead = ctx.request.method === "HEAD";
-  // HEAD에는 Range를 적용하지 않는다.
+  // Range is not applied to HEAD.
   const range = isHead ? undefined : parseRange(ctx.request.headers);
   let result: TarballResult | null;
   try {
@@ -43,7 +43,7 @@ export async function tarball(ctx: RequestContext, pkg: PackageName, filename: s
   const etag = normalizeEtag(result.etag);
   const baseHeaders: Record<string, string> = { etag, "cache-control": PRIVATE_NO_STORE };
 
-  // 조건부 요청(304)이 Range보다 우선한다. 만족 불가 Range도 unsatisfiableRange()가 같은 순서로 처리한다.
+  // A conditional request (304) takes priority over Range. An unsatisfiable Range is handled in the same order by unsatisfiableRange().
   if (ifNoneMatchHits(ctx.request.headers.get("if-none-match"), etag)) {
     await result.body.cancel();
     return new Response(null, { status: 304, headers: baseHeaders });
@@ -56,7 +56,7 @@ export async function tarball(ctx: RequestContext, pkg: PackageName, filename: s
   });
 
   if (isHead) {
-    // usecase 계약에 head 전용 경로가 없어 객체를 열었다 닫는다.
+    // The usecase contract has no head-only path, so the object is opened and then closed.
     await result.body.cancel();
     headers.set("content-length", String(result.sizeBytes));
     return new Response(null, { status: 200, headers });
@@ -65,9 +65,9 @@ export async function tarball(ctx: RequestContext, pkg: PackageName, filename: s
 }
 
 /**
- * usecase는 blob을 열기 전에 416을 던지므로 `RegistryError`에는 크기도 ETag도 없다.
- * RFC 9110의 416 `Content-Range`(`bytes` 뒤에 `*`와 전체 크기)와 If-None-Match 우선순위를 위해, 드문 이 오류 경로에서만
- * Range 없이 한 번 더 열어 크기와 ETag를 얻고 body는 바로 닫는다.
+ * The usecase throws 416 before opening the blob, so `RegistryError` has neither size nor ETag.
+ * For RFC 9110's 416 `Content-Range` (`*` and the full size after `bytes`) and If-None-Match priority, only this rare error path
+ * opens the object once more without Range, reads the size and ETag, and closes the body immediately.
  */
 async function unsatisfiableRange(
   ctx: RequestContext,
@@ -101,15 +101,15 @@ function streamResponse(result: TarballResult, headers: Headers): Response {
   return new Response(result.body, { status: 200, headers });
 }
 
-/** 따옴표나 `W/"`로 시작하지 않는 etag는 강한 ETag 형식 `"…"`으로 감싼다. */
+/** Wraps an etag that does not start with a quote or `W/"` in the strong ETag form `"…"`. */
 function normalizeEtag(etag: string): string {
   return etag.startsWith('"') || etag.startsWith('W/"') ? etag : `"${etag}"`;
 }
 
 /**
- * 단일 `bytes=a-b`, `bytes=a-`, `bytes=-n`만 받는다. 그 밖의 값(형식 오류, 다중 범위, 다른 단위, b < a)과
- * `If-Range`가 있는 요청은 Range를 무시하고 전체를 200으로 준다 (RFC 9110 §14.2).
- * 검증자를 미리 비교할 수 없어 If-Range는 항상 무시한다.
+ * Accepts only a single `bytes=a-b`, `bytes=a-`, or `bytes=-n`. Any other value (malformed, multiple ranges, another unit, b < a)
+ * and any request with `If-Range` ignores Range and returns the whole body as 200 (RFC 9110 §14.2).
+ * If-Range is always ignored because the validator cannot be compared ahead of time.
  */
 function parseRange(headers: Headers): ByteRange | undefined {
   const value = headers.get("range");
@@ -124,7 +124,7 @@ function parseRange(headers: Headers): ByteRange | undefined {
   if (first === "" && last === "") {
     return undefined;
   }
-  // 안전 정수를 넘는 값은 형식 오류로 보고 Range를 무시한다.
+  // A value past the safe-integer range is treated as malformed and Range is ignored.
   const a = first === "" ? undefined : Number(first);
   const b = last === "" ? undefined : Number(last);
   if ((a !== undefined && !Number.isSafeInteger(a)) || (b !== undefined && !Number.isSafeInteger(b))) {

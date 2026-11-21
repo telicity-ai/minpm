@@ -2,23 +2,23 @@ import { RESERVED_SEGMENT, splitPackagePath } from "@minpm/registry-core";
 
 export type RoutingPathResult = { ok: true; path: string } | { ok: false; status: 400 | 404; reason: string };
 
-/** `/-/package/{name}/dist-tags`에서 이름 앞에 오는 세그먼트 */
+/** Segment that precedes the name in `/-/package/{name}/dist-tags` */
 const PACKAGE_SEGMENT = "package";
 
-/** `/-/npm/v1/oidc/token/exchange/package/{name}`(npm trusted publishing, ADR-07 §1)에서 이름 앞에 오는 세그먼트 */
+/** Segments that precede the name in `/-/npm/v1/oidc/token/exchange/package/{name}` (npm trusted publishing, ADR-07 §1) */
 const OIDC_EXCHANGE_SEGMENTS = ["npm", "v1", "oidc", "token", "exchange", "package"];
 
 /**
- * 레지스트리 안의 인코딩된 원본 pathname을 Hono가 라우팅할 정규 경로로 바꾼다.
+ * Turns an encoded raw pathname inside the registry into the canonical path Hono routes on.
  *
- * 1. `/`로 나눈 각 세그먼트를 정확히 한 번만 디코딩한다 (§4.1, §10.2). 깨진 인코딩은 400, 빈 세그먼트는 404다.
- * 2. 패키지 이름 자리를 registry-core의 `splitPackagePath`로 읽어 한 세그먼트(`@scope/name`)로 합친다.
- *    `@scope%2fname`과 `@scope/name`이 같은 정규 경로가 되므로 라우트는 `/:name` 한 형태만 선언하면 된다.
- * 3. 각 세그먼트를 다시 인코딩한다. Hono가 `:name` 같은 파라미터를 디코딩하면 디코딩은 전체에서 한 번이 된다.
- *    (`%252f`는 `%2f` 리터럴이 되고 슬래시가 되지 않는다.)
+ * 1. Splits on `/` and decodes each segment exactly once (§4.1, §10.2). Broken encoding is 400; an empty segment is 404.
+ * 2. Reads the package-name position with registry-core's `splitPackagePath` and collapses it into one segment (`@scope/name`).
+ *    `@scope%2fname` and `@scope/name` become the same canonical path, so a route only needs to declare `/:name`.
+ * 3. Encodes each segment again. When Hono decodes parameters such as `:name`, decoding happens once for the whole path.
+ *    (`%252f` stays a literal `%2f` and does not become a slash.)
  *
- * 라우팅 전에 디코딩하기 때문에 `%2d`(`-`)처럼 인코딩된 예약 세그먼트도 라우트 구조 판별을 우회하지 못한다.
- * 이름 자리가 비면(`/@scope`) 404다. 이름 검증은 하지 않는다. 검증은 라우트 선언의 `package`가 정한다.
+ * Because decoding happens before routing, an encoded reserved segment such as `%2d` (`-`) cannot bypass route-structure checks.
+ * An empty name position (`/@scope`) is 404. Names are not validated here. Validation is decided by the route declaration's `package`.
  */
 export function toRoutingPath(rawPathname: string): RoutingPathResult {
   let segments: string[];
@@ -43,7 +43,7 @@ export function toRoutingPath(rawPathname: string): RoutingPathResult {
   return { ok: true, path: `/${routed.map(encodeURIComponent).join("/")}` };
 }
 
-/** 이름이 시작되는 위치. `/-/ping`, `/-/whoami` 같은 나머지 예약 경로에는 이름이 없다(null). */
+/** Where the name starts. Other reserved paths such as `/-/ping` and `/-/whoami` have no name (null). */
 function nameStart(segments: readonly string[]): number | null {
   if (segments[0] !== RESERVED_SEGMENT) {
     return 0;

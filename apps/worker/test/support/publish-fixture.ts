@@ -1,7 +1,7 @@
 /**
- * 통합 테스트용 publish 본문 빌더. 웹 표준 API만 쓴다.
- * security.input.test.ts의 같은 이름 보조 함수는 그 파일 안에 있어 import할 수 없으므로(테스트 파일을 import하면 그 테스트가 같이 돈다),
- * 통합 테스트가 필요한 만큼만 따로 둔다.
+ * Publish-body builder for integration tests. Uses only web-standard APIs.
+ * The same-named helpers in security.input.test.ts cannot be imported (importing a test file runs its tests),
+ * so only what the integration tests need is kept here.
  */
 
 const encoder = new TextEncoder();
@@ -41,7 +41,7 @@ async function gzip(data: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-/** `package/package.json` 하나를 담은 tgz. `marker`로 버전마다 바이트가 달라진다. */
+/** A tgz containing only `package/package.json`. `marker` makes the bytes differ per version. */
 export async function buildTarball(name: string, version: string, marker = ""): Promise<Uint8Array> {
   const manifest = JSON.stringify({ name, version, marker });
   return gzip(tarFileEntry("package/package.json", manifest));
@@ -59,17 +59,17 @@ async function digest(algorithm: "SHA-1" | "SHA-512", data: Uint8Array): Promise
   return new Uint8Array(await crypto.subtle.digest(algorithm, data as BufferSource));
 }
 
-/** 서버 구현과 독립적으로 계산한 `sha512-<base64>`. */
+/** `sha512-<base64>` computed independently of the server implementation. */
 export async function sha512Integrity(data: Uint8Array): Promise<string> {
   return `sha512-${toBase64(await digest("SHA-512", data))}`;
 }
 
-/** 서버 구현과 독립적으로 계산한 SHA-1 hex. */
+/** SHA-1 hex computed independently of the server implementation. */
 export async function sha1Hex(data: Uint8Array): Promise<string> {
   return Array.from(await digest("SHA-1", data), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** libnpmpublish가 보내는 형태의 PUT 본문. */
+/** A PUT body in the shape libnpmpublish sends. */
 export async function buildPublishBody(
   name: string,
   version: string,

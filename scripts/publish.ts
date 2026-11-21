@@ -1,15 +1,15 @@
-// 공개 패키지를 npm에 올린다 (`bun run release`). 절차는 docs/operations/release.md.
+// Publishes the public packages to npm (`bun run release`). The procedure is in docs/operations/release.md.
 //
-// `changeset publish`는 `npm publish`를 그대로 불러서 `workspace:`·`catalog:` 의존성을 풀지 못한다.
-// 그래서 `bun pm pack`으로 tarball을 만들고(이때 Bun이 실제 버전으로 바꾼다) 그 tarball을 `npm publish`로 올린다.
-// 올릴 레지스트리는 실행하는 곳의 npm 설정(`.npmrc`의 `@minpm:registry`와 인증 줄)이 정한다.
-// 그 레지스트리에 이미 있는 버전은 건너뛰므로 여러 번 실행해도 된다.
+// `changeset publish` calls `npm publish` as-is and cannot resolve `workspace:` or `catalog:` dependencies.
+// So build a tarball with `bun pm pack` (Bun rewrites them to real versions) and publish that tarball with `npm publish`.
+// The target registry is the npm config of wherever this runs (the `@minpm:registry` and auth lines in `.npmrc`).
+// Versions already on that registry are skipped, so it is safe to run more than once.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-// 의존 순서. 앞의 패키지가 먼저 올라가야 뒤의 패키지를 설치할 수 있다.
+// Dependency order. Earlier packages must be published before later ones can be installed.
 const PACKAGES = [
   "packages/storage-ports",
   "packages/registry-core",
@@ -41,7 +41,7 @@ function isPublished(name: string, version: string): boolean {
   }
 }
 
-// 풀리지 않은 workspace:·catalog: 의존성이 tarball에 남으면 설치할 수 없는 패키지가 된다.
+// An unresolved workspace: or catalog: dependency left in the tarball makes the package uninstallable.
 function assertResolvedDependencies(tarball: string): void {
   const manifest = JSON.parse(run("tar", ["-xOzf", tarball, "package/package.json"]));
   for (const field of ["dependencies", "peerDependencies", "optionalDependencies"]) {

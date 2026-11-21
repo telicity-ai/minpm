@@ -6,8 +6,8 @@ import { handleRequest } from "../src/app.ts";
 import { ACCESS, createFlowApp, ORIGIN, REDIRECT } from "./support/auth-flow-fixture.ts";
 
 /**
- * `minpm login` 엔드포인트 (ADR-06 §3, §6).
- * 실제 라우트 테이블·게이트·Access 검증 코드를 지나고, Access JWT 서명 키와 토큰 저장소만 테스트용이다.
+ * `minpm login` endpoints (ADR-06 §3, §6).
+ * Goes through the real route table, gate, and Access verification code. Only the Access JWT signing key and token store are test doubles.
  */
 
 type FlowApp = Awaited<ReturnType<typeof createFlowApp>>;
@@ -55,8 +55,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("로그인 전체 흐름", () => {
-  it("승인 → code 교환 → 받은 토큰으로 whoami", async () => {
+describe("full login flow", () => {
+  it("approve → exchange the code → whoami with the token", async () => {
     const app = await createFlowApp();
     const { login, params } = await loginParams();
 
@@ -94,7 +94,7 @@ describe("로그인 전체 흐름", () => {
     expect(whoami.status).toBe(200);
     expect(await whoami.json()).toEqual({ username: "dev@example.com" });
 
-    // read 토큰이라 게시는 막힌다 (ADR-06 §5).
+    // It is a read token, so publish is blocked (ADR-06 §5).
     const publish = await app.send("PUT", "/@acme/ui", {
       headers: { authorization: `Bearer ${body.token}`, "content-type": "application/json" },
       body: "{}",
@@ -102,7 +102,7 @@ describe("로그인 전체 흐름", () => {
     expect(publish.status).toBe(403);
   });
 
-  it("거부하면 code 없이 error=access_denied로 돌아간다", async () => {
+  it("denying returns error=access_denied with no code", async () => {
     const app = await createFlowApp();
     const { login, params } = await loginParams();
     const res = await approve(app, params, "deny");
@@ -114,8 +114,8 @@ describe("로그인 전체 흐름", () => {
   });
 });
 
-describe("INV-4: auth 엔드포인트는 패키지 데이터 어댑터를 만들지 않는다 (ADR-06 §6)", () => {
-  it("승인 화면·승인·교환 모두 makeContext를 부르지 않는다", async () => {
+describe("INV-4: auth endpoints do not build package-data adapters (ADR-06 §6)", () => {
+  it("the approval page, approval, and exchange all do not call makeContext", async () => {
     const app = await createFlowApp();
     const { login, params } = await loginParams();
     await app.send("GET", `/-/web/authorize?${params}`, {
@@ -133,26 +133,26 @@ describe("INV-4: auth 엔드포인트는 패키지 데이터 어댑터를 만들
   });
 });
 
-describe("Access JWT 검증 (fail-closed)", () => {
+describe("Access JWT verification (fail-closed)", () => {
   const cases: [string, (app: FlowApp) => Promise<Record<string, string>>][] = [
-    ["헤더 없음", async () => ({})],
-    ["형식이 아닌 값", async () => ({ "cf-access-jwt-assertion": "not-a-jwt" })],
-    ["쿠키만 있음", async (app) => ({ cookie: `CF_Authorization=${await app.accessJwt()}` })],
+    ["missing header", async () => ({})],
+    ["a value that is not a JWT", async () => ({ "cf-access-jwt-assertion": "not-a-jwt" })],
+    ["cookie only", async (app) => ({ cookie: `CF_Authorization=${await app.accessJwt()}` })],
     [
-      "다른 aud",
+      "different aud",
       async (app) => ({ "cf-access-jwt-assertion": await app.accessJwt({}, { audience: "b2".repeat(32) }) }),
     ],
     [
-      "다른 iss",
+      "different iss",
       async (app) => ({
         "cf-access-jwt-assertion": await app.accessJwt({}, { issuer: "https://evil.cloudflareaccess.com" }),
       }),
     ],
-    ["만료", async (app) => ({ "cf-access-jwt-assertion": await app.accessJwt({}, { expiresIn: "-1m" }) })],
-    ["email 없음(service token)", async (app) => ({ "cf-access-jwt-assertion": await app.accessJwt({ email: null }) })],
-    ["email이 문자열이 아님", async (app) => ({ "cf-access-jwt-assertion": await app.accessJwt({ email: 1 }) })],
+    ["expired", async (app) => ({ "cf-access-jwt-assertion": await app.accessJwt({}, { expiresIn: "-1m" }) })],
+    ["no email (service token)", async (app) => ({ "cf-access-jwt-assertion": await app.accessJwt({ email: null }) })],
+    ["email is not a string", async (app) => ({ "cf-access-jwt-assertion": await app.accessJwt({ email: 1 }) })],
     [
-      "다른 키로 서명",
+      "signed with another key",
       async (app) => {
         const { privateKey } = await generateKeyPair("RS256");
         return { "cf-access-jwt-assertion": await app.accessJwt({}, { key: privateKey }) };
@@ -160,7 +160,7 @@ describe("Access JWT 검증 (fail-closed)", () => {
     ],
   ];
 
-  it.each(cases)("%s → 403, auth 상태를 건드리지 않는다", async (_name, headers) => {
+  it.each(cases)("%s → 403 and does not touch auth state", async (_name, headers) => {
     const app = await createFlowApp();
     const { params } = await loginParams();
     const get = await app.send("GET", `/-/web/authorize?${params}`, { headers: await headers(app) });
@@ -178,7 +178,7 @@ describe("Access JWT 검증 (fail-closed)", () => {
     expect(saveAuthCode).not.toHaveBeenCalled();
   });
 
-  it("Access 설정이 없으면 올바른 JWT도 403", async () => {
+  it("without Access config, even a valid JWT is 403", async () => {
     const app = await createFlowApp({ access: null });
     const { params } = await loginParams();
     const res = await app.send("GET", `/-/web/authorize?${params}`, {
@@ -188,8 +188,8 @@ describe("Access JWT 검증 (fail-closed)", () => {
   });
 });
 
-describe("승인 화면과 승인 요청", () => {
-  it("승인 화면은 캐시·프레임 삽입을 막는다", async () => {
+describe("approval page and approval request", () => {
+  it("the approval page blocks caching and framing", async () => {
     const app = await createFlowApp();
     const { params } = await loginParams();
     const res = await app.send("GET", `/-/web/authorize?${params}`, {
@@ -197,12 +197,12 @@ describe("승인 화면과 승인 요청", () => {
     });
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("x-frame-options")).toBe("DENY");
-    // no-referrer면 브라우저가 승인 POST에 `Origin: null`을 보내 승인이 늘 403이 된다.
+    // no-referrer makes the browser send `Origin: null` on the approval POST, so approval would always be 403.
     expect(res.headers.get("referrer-policy")).toBe("same-origin");
     expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
   });
 
-  it("이메일은 HTML로 이스케이프된다", async () => {
+  it("the email is HTML-escaped", async () => {
     const app = await createFlowApp();
     const { params } = await loginParams();
     const res = await app.send("GET", `/-/web/authorize?${params}`, {
@@ -214,9 +214,9 @@ describe("승인 화면과 승인 요청", () => {
   });
 
   it.each([
-    ["외부 redirect_uri", { redirect_uri: "https://evil.example/" }],
+    ["an external redirect_uri", { redirect_uri: "https://evil.example/" }],
     ["plain PKCE", { code_challenge_method: "plain" }],
-  ])("%s는 리디렉션하지 않고 400 화면", async (_name, overrides) => {
+  ])("%s does not redirect and shows a 400 page", async (_name, overrides) => {
     const app = await createFlowApp();
     const { params } = await loginParams();
     for (const [key, value] of Object.entries(overrides)) params.set(key, value);
@@ -232,10 +232,10 @@ describe("승인 화면과 승인 요청", () => {
   });
 
   it.each([
-    ["Origin 없음", undefined],
-    ["다른 Origin", "https://evil.example"],
-    ["Origin: null(no-referrer 페이지·sandbox iframe)", "null"],
-  ])("CSRF: %s인 승인은 403", async (_name, origin) => {
+    ["no Origin", undefined],
+    ["a different Origin", "https://evil.example"],
+    ["Origin: null (no-referrer page or sandbox iframe)", "null"],
+  ])("CSRF: approval with %s is 403", async (_name, origin) => {
     const app = await createFlowApp();
     const { params } = await loginParams();
     const form = new URLSearchParams(params);
@@ -250,7 +250,7 @@ describe("승인 화면과 승인 요청", () => {
     expect(res.headers.has("location")).toBe(false);
   });
 
-  it("decision이 없으면 400", async () => {
+  it("is 400 without a decision", async () => {
     const app = await createFlowApp();
     const { params } = await loginParams();
     const res = await approve(app, params, "maybe");
@@ -259,7 +259,7 @@ describe("승인 화면과 승인 요청", () => {
 });
 
 describe("POST /-/auth/token", () => {
-  it("같은 code는 한 번만 바꿀 수 있다", async () => {
+  it("the same code can be exchanged only once", async () => {
     const app = await createFlowApp();
     const { login, code } = await approvedCode(app);
     const body = { grant_type: "authorization_code", code, code_verifier: login.codeVerifier, redirect_uri: REDIRECT };
@@ -269,7 +269,7 @@ describe("POST /-/auth/token", () => {
     expect(await again.json()).toEqual({ error: "invalid_grant" });
   });
 
-  it("다른 code_verifier는 invalid_grant", async () => {
+  it("a different code_verifier is invalid_grant", async () => {
     const app = await createFlowApp();
     const { code } = await approvedCode(app);
     const other = await createLoginRequest();
@@ -284,9 +284,9 @@ describe("POST /-/auth/token", () => {
   });
 
   it.each([
-    ["JSON이 아닌 content-type", { grant_type: "authorization_code" }, "text/plain", 415, "invalid_request"],
-    ["다른 grant_type", { grant_type: "password" }, "application/json", 400, "unsupported_grant_type"],
-    ["필드 없음", { grant_type: "authorization_code" }, "application/json", 400, "invalid_request"],
+    ["a non-JSON content-type", { grant_type: "authorization_code" }, "text/plain", 415, "invalid_request"],
+    ["a different grant_type", { grant_type: "password" }, "application/json", 400, "unsupported_grant_type"],
+    ["missing fields", { grant_type: "authorization_code" }, "application/json", 400, "invalid_request"],
   ])("%s → %i", async (_name, body, contentType, status, error) => {
     const app = await createFlowApp();
     const res = await exchange(app, body, contentType);
@@ -294,13 +294,13 @@ describe("POST /-/auth/token", () => {
     expect(await res.json()).toEqual({ error });
   });
 
-  it("본문이 4 KiB를 넘으면 413", async () => {
+  it("a body over 4 KiB is 413", async () => {
     const app = await createFlowApp();
     const res = await exchange(app, { grant_type: "authorization_code", padding: "x".repeat(5000) });
     expect(res.status).toBe(413);
   });
 
-  it("요청 상한을 넘으면 429이고 핸들러에 닿지 않는다", async () => {
+  it("over the request limit is 429 and does not reach the handler", async () => {
     const app = await createFlowApp({ rateLimit: "limited" });
     const takeAuthCode = vi.spyOn(app.store, "takeAuthCode");
     const res = await exchange(app, { grant_type: "authorization_code" });
@@ -309,13 +309,13 @@ describe("POST /-/auth/token", () => {
     expect(takeAuthCode).not.toHaveBeenCalled();
   });
 
-  it("요청 상한을 확인할 수 없으면 503 (fail-closed)", async () => {
+  it("is 503 when the request limit cannot be checked (fail-closed)", async () => {
     const app = await createFlowApp({ rateLimit: "unavailable" });
     const res = await exchange(app, { grant_type: "authorization_code" });
     expect(res.status).toBe(503);
   });
 
-  it("교환 실패와 성공 모두 code·verifier·토큰을 로그에 남기지 않는다", async () => {
+  it("neither a failed nor a successful exchange logs the code, verifier, or token", async () => {
     const logs: unknown[] = [];
     for (const level of ["log", "info", "warn", "error", "debug"] as const) {
       vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
@@ -334,15 +334,15 @@ describe("POST /-/auth/token", () => {
   });
 });
 
-describe("실제 앱 조립 (app.ts)", () => {
+describe("real app wiring (app.ts)", () => {
   const realEnv: Env = { ...env, REGISTRY_URL: "" };
 
-  it("Access를 설정하지 않은 배포에서 승인 화면은 403", async () => {
+  it("the approval page is 403 on a deploy that did not configure Access", async () => {
     const res = await handleRequest(new Request(`${ORIGIN}/-/web/authorize`), realEnv);
     expect(res.status).toBe(403);
   });
 
-  it("Access를 설정해도 서명이 맞지 않는 JWT는 403", async () => {
+  it("even with Access configured, a JWT with a bad signature is 403", async () => {
     const res = await handleRequest(
       new Request(`${ORIGIN}/-/web/authorize`, { headers: { "cf-access-jwt-assertion": "a.b.c" } }),
       { ...realEnv, ACCESS_TEAM_DOMAIN: ACCESS.teamDomain, ACCESS_AUD: ACCESS.audience },
@@ -350,7 +350,7 @@ describe("실제 앱 조립 (app.ts)", () => {
     expect(res.status).toBe(403);
   });
 
-  it("Rate Limiting 바인딩을 거쳐 교환 핸들러에 닿는다", async () => {
+  it("reaches the exchange handler through the Rate Limiting binding", async () => {
     const res = await handleRequest(
       new Request(`${ORIGIN}/-/auth/token`, {
         method: "POST",
@@ -362,7 +362,7 @@ describe("실제 앱 조립 (app.ts)", () => {
     expect(res.status).toBe(400);
   });
 
-  it("Rate Limiting 바인딩이 없으면 503", async () => {
+  it("is 503 without the Rate Limiting binding", async () => {
     const { AUTH_RATE_LIMIT: _omit, ...withoutLimiter } = realEnv;
     const res = await handleRequest(
       new Request(`${ORIGIN}/-/auth/token`, {

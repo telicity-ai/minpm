@@ -2,34 +2,34 @@ import { createRemoteJWKSet, type JWTVerifyGetKey, jwtVerify } from "jose";
 import type { AccessIdentity } from "./context.ts";
 
 /**
- * Cloudflare Access JWT(`Cf-Access-Jwt-Assertion`)를 직접 검증한다 (ADR-06 §1).
- * 헤더가 있다는 것만으로 믿지 않는다. workers.dev·preview URL처럼 Access를 거치지 않는 주소로 들어온 요청도 여기서 막힌다.
+ * Verifies the Cloudflare Access JWT (`Cf-Access-Jwt-Assertion`) directly (ADR-06 §1).
+ * The header's presence is not trusted. Requests that arrive on addresses Access does not front, such as workers.dev and preview URLs, are rejected here too.
  *
- * - 서명: 팀의 JWKS(`https://<team>/cdn-cgi/access/certs`), RS256만
- * - `iss`: `https://<team>`, `aud`: 애플리케이션 AUD 태그, `exp`·`nbf`
- * - `email`이 있어야 한다. 사람이 아닌 service token(이메일 없음)은 셀프 발급을 받지 못한다.
+ * - Signature: the team's JWKS (`https://<team>/cdn-cgi/access/certs`), RS256 only
+ * - `iss`: `https://<team>`, `aud`: the application AUD tag, `exp` and `nbf`
+ * - `email` is required. A non-human service token (no email) cannot self-issue.
  *
- * 설정이 없거나 형식이 틀리면 모든 요청을 거부한다(fail-closed). JWT와 오류 내용은 로그에 남기지 않는다.
+ * Missing or malformed config rejects every request (fail-closed). The JWT and error details are not logged.
  */
 export type AccessVerifier = (request: Request) => Promise<AccessIdentity | null>;
 
 export interface AccessConfig {
   /** `<team>.cloudflareaccess.com` */
   teamDomain: string;
-  /** Access 애플리케이션의 AUD 태그 */
+  /** AUD tag of the Access application */
   audience: string;
 }
 
 const TEAM_DOMAIN = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com$/;
 const AUDIENCE = /^[0-9a-f]{64}$/;
 const MAX_EMAIL_LENGTH = 254;
-// biome-ignore lint/suspicious/noControlCharactersInRegex: 제어 문자를 거부하는 것이 목적이다.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: rejecting control characters is the point.
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
 
-/** isolate 안에서 팀별 JWKS를 재사용한다. jose가 키를 캐시하고 모르는 kid가 오면 다시 받는다. */
+/** Reuses per-team JWKS inside the isolate. jose caches keys and refetches when it sees an unknown kid. */
 const remoteKeys = new Map<string, JWTVerifyGetKey>();
 
-/** 설정 값이 쓸 수 있는 형태인지. 아니면 null. */
+/** Whether the config values are usable. Otherwise null. */
 export function accessConfigOf(env: { ACCESS_TEAM_DOMAIN?: string; ACCESS_AUD?: string }): AccessConfig | null {
   const teamDomain = (env.ACCESS_TEAM_DOMAIN ?? "").trim().toLowerCase();
   const audience = (env.ACCESS_AUD ?? "").trim().toLowerCase();
@@ -39,7 +39,7 @@ export function accessConfigOf(env: { ACCESS_TEAM_DOMAIN?: string; ACCESS_AUD?: 
   return { teamDomain, audience };
 }
 
-/** `keys`는 테스트에서 로컬 JWKS를 넣을 때만 준다. 생략하면 팀의 원격 JWKS를 쓴다. */
+/** Pass `keys` only in tests that inject a local JWKS. Omitted, the team's remote JWKS is used. */
 export function createAccessVerifier(config: AccessConfig | null, keys?: JWTVerifyGetKey): AccessVerifier {
   if (config === null) {
     return async () => null;
@@ -64,7 +64,7 @@ export function createAccessVerifier(config: AccessConfig | null, keys?: JWTVeri
       }
       return { email };
     } catch {
-      // 서명·클레임 오류, JWKS 조회 실패 모두 거부한다. 원인은 응답과 로그로 구분하지 않는다.
+      // Signature and claim errors, and JWKS fetch failures, are all rejected. The cause is not distinguished in the response or logs.
       return null;
     }
   };

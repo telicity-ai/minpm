@@ -1,14 +1,14 @@
 import { createServer } from "node:http";
 
 /**
- * RFC 8252 loopback redirect를 받는 임시 서버 (ADR-06 §3). `127.0.0.1`의 임의 포트에만 연다.
- * `GET /?code=…&state=…` 또는 `GET /?error=…&state=…`를 한 번 받으면 끝난다.
- * state가 다른 요청은 거부하고 계속 기다린다(같은 기기의 다른 프로세스가 끼어드는 것을 막는다).
+ * Temporary server that receives an RFC 8252 loopback redirect (ADR-06 §3). Binds only to an ephemeral port on `127.0.0.1`.
+ * Finishes after one `GET /?code=…&state=…` or `GET /?error=…&state=…`.
+ * A request with a different state is rejected and the server keeps waiting (stops another process on the same machine from interrupting).
  */
 export interface LoopbackServer {
   /** `http://127.0.0.1:<port>/` */
   redirectUri: string;
-  /** 콜백 쿼리. 시간 안에 오지 않으면 던진다. */
+  /** Callback query. Throws if it does not arrive in time. */
   waitForCallback(timeoutMs: number): Promise<URLSearchParams>;
   close(): void;
 }

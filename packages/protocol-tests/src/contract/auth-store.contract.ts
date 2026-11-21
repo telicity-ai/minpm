@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 
 export interface AuthStoreFixture {
   store: AuthStore;
-  /** 발급 경로를 대신한다. 어댑터는 자기 저장소에 이 레코드를 기록하는 방법(D1이면 token-sql)을 제공한다. */
+  /** Stands in for the issuance path. An adapter provides how this record is written to its store (token-sql for D1). */
   seed(record: TokenRecord): Promise<void>;
-  /** 운영자 CLI의 `minpm trust add`를 대신한다(D1이면 trust-sql). 붙은 id를 돌려준다. */
+  /** Stands in for the operator CLI's `minpm trust add` (trust-sql for D1). Returns the assigned id. */
   seedTrustedPublisher(record: Omit<TrustedPublisherRecord, "id">): Promise<number>;
 }
 
@@ -49,39 +49,39 @@ const samplePublisher = (
   ...overrides,
 });
 
-/** AuthStore 계약 (`storage-ports/src/auth-store.ts`). */
+/** AuthStore contract (`storage-ports/src/auth-store.ts`). */
 export function authStoreContract(
   label: string,
   createFixture: () => AuthStoreFixture | Promise<AuthStoreFixture>,
 ): void {
   describe(`AuthStore contract: ${label}`, () => {
-    it("publicId로 레코드를 그대로 돌려준다", async () => {
+    it("returns the record unchanged for a publicId", async () => {
       const { store, seed } = await createFixture();
       const record = sampleRecord();
       await seed(record);
       expect(await store.findTokenByPublicId(record.publicId)).toEqual(record);
     });
 
-    it("패키지 제한이 없는 토큰은 grants가 null", async () => {
+    it("a token with no package limit has grants null", async () => {
       const { store, seed } = await createFixture();
       const record = sampleRecord({ grants: null, label: null, subject: null });
       await seed(record);
       expect(await store.findTokenByPublicId(record.publicId)).toEqual(record);
     });
 
-    it("회수된 토큰도 revokedAt과 함께 돌려준다 (판정은 호출자 몫)", async () => {
+    it("returns a revoked token together with revokedAt (the caller decides)", async () => {
       const { store, seed } = await createFixture();
       const record = sampleRecord({ revokedAt: new Date("2026-01-02T00:00:00.000Z") });
       await seed(record);
       expect((await store.findTokenByPublicId(record.publicId))?.revokedAt).toEqual(record.revokedAt);
     });
 
-    it("없는 publicId는 null", async () => {
+    it("an unknown publicId is null", async () => {
       const { store } = await createFixture();
       expect(await store.findTokenByPublicId("does-not-exist")).toBeNull();
     });
 
-    it("insertToken으로 넣은 토큰을 그대로 돌려준다", async () => {
+    it("returns a token inserted with insertToken unchanged", async () => {
       const { store } = await createFixture();
       for (const record of [
         sampleRecord({ issuedVia: "web", permission: "read", grants: null }),
@@ -95,7 +95,7 @@ export function authStoreContract(
       }
     });
 
-    it("grants의 각 목록은 중복 없이 정렬되어 돌아온다", async () => {
+    it("each grants list comes back sorted and without duplicates", async () => {
       const { store } = await createFixture();
       const record = sampleRecord({ grants: { scopes: ["@b", "@a", "@b"], packages: ["z", "@x/y", "z"] } });
       await store.insertToken(record);
@@ -105,7 +105,7 @@ export function authStoreContract(
       });
     });
 
-    it("빈 grants는 제한 없음(null)으로 바뀌지 않는다 (fail-closed)", async () => {
+    it("empty grants are not rewritten to unrestricted (null) (fail-closed)", async () => {
       const { store, seed } = await createFixture();
       const inserted = sampleRecord({ grants: { scopes: [], packages: [] } });
       await store.insertToken(inserted);
@@ -115,7 +115,7 @@ export function authStoreContract(
       expect((await store.findTokenByPublicId(seeded.publicId))?.grants).toEqual({ scopes: [], packages: [] });
     });
 
-    it("insertToken: 같은 publicId는 덮어쓰지 않고 던진다", async () => {
+    it("insertToken: the same publicId throws instead of overwriting", async () => {
       const { store } = await createFixture();
       const record = sampleRecord();
       await store.insertToken(record);
@@ -123,7 +123,7 @@ export function authStoreContract(
       expect(await store.findTokenByPublicId(record.publicId)).toEqual(record);
     });
 
-    it("auth code는 그대로 꺼내지고, 두 번째에는 null이다", async () => {
+    it("an auth code is taken unchanged, and the second take is null", async () => {
       const { store } = await createFixture();
       const code = sampleAuthCode();
       await store.saveAuthCode(code);
@@ -131,7 +131,7 @@ export function authStoreContract(
       expect(await store.takeAuthCode(code.codeHash)).toBeNull();
     });
 
-    it("같은 auth code를 동시에 꺼내도 하나만 받는다", async () => {
+    it("concurrent takes of the same auth code yield only one", async () => {
       const { store } = await createFixture();
       const code = sampleAuthCode();
       await store.saveAuthCode(code);
@@ -139,7 +139,7 @@ export function authStoreContract(
       expect(results.filter((r) => r !== null)).toEqual([code]);
     });
 
-    it("없는 auth code는 null이고, 다른 code를 꺼내지 않는다", async () => {
+    it("an unknown auth code is null and does not take a different code", async () => {
       const { store } = await createFixture();
       const code = sampleAuthCode();
       await store.saveAuthCode(code);
@@ -147,14 +147,14 @@ export function authStoreContract(
       expect(await store.takeAuthCode(code.codeHash)).toEqual(code);
     });
 
-    it("saveAuthCode: 같은 codeHash는 던진다", async () => {
+    it("saveAuthCode: the same codeHash throws", async () => {
       const { store } = await createFixture();
       const code = sampleAuthCode();
       await store.saveAuthCode(code);
       await expect(store.saveAuthCode({ ...code, subject: "other@example.com" })).rejects.toThrow();
     });
 
-    it("신뢰 정책은 패키지 이름으로 모두 돌아오고, 다른 패키지의 정책은 섞이지 않는다", async () => {
+    it("returns every trust policy for a package name and does not mix in another package's policies", async () => {
       const { store, seedTrustedPublisher } = await createFixture();
       const packageName = `@acme/pkg-${uniq()}`;
       const a = samplePublisher({ packageName });
@@ -170,19 +170,19 @@ export function authStoreContract(
       ]);
     });
 
-    it("신뢰 정책이 없는 패키지는 빈 배열", async () => {
+    it("a package with no trust policy is an empty array", async () => {
       const { store } = await createFixture();
       expect(await store.findTrustedPublishers(`@acme/none-${uniq()}`)).toEqual([]);
     });
 
-    it("신뢰 정책 이름 비교는 대소문자를 구분한다", async () => {
+    it("trust-policy name comparison is case-sensitive", async () => {
       const { store, seedTrustedPublisher } = await createFixture();
       const packageName = `@acme/case-${uniq()}`;
       await seedTrustedPublisher(samplePublisher({ packageName }));
       expect(await store.findTrustedPublishers(packageName.toUpperCase())).toEqual([]);
     });
 
-    it("같은 (issuer, jti)는 한 번만 쓸 수 있다", async () => {
+    it("the same (issuer, jti) can be used only once", async () => {
       const { store } = await createFixture();
       const record = {
         issuer: "https://token.actions.githubusercontent.com",
@@ -192,11 +192,11 @@ export function authStoreContract(
       };
       expect(await store.useOidcJti(record)).toBe(true);
       expect(await store.useOidcJti(record)).toBe(false);
-      // issuer가 다르면 다른 JWT다.
+      // A different issuer is a different JWT.
       expect(await store.useOidcJti({ ...record, issuer: "https://gitlab.com" })).toBe(true);
     });
 
-    it("같은 jti를 동시에 써도 true는 하나뿐이다", async () => {
+    it("concurrent use of the same jti yields only one true", async () => {
       const { store } = await createFixture();
       const record = {
         issuer: "https://token.actions.githubusercontent.com",
@@ -208,7 +208,7 @@ export function authStoreContract(
       expect(results.filter(Boolean)).toHaveLength(1);
     });
 
-    it("purgeExpiredOidcTokens는 기준 시각까지 만료된 oidc 토큰만 지운다", async () => {
+    it("purgeExpiredOidcTokens deletes only oidc tokens expired by the cutoff", async () => {
       const { store } = await createFixture();
       const cutoff = new Date("2030-01-01T00:00:00.000Z");
       const expiredOidc = sampleRecord({ issuedVia: "oidc", expiresAt: new Date("2029-12-31T00:00:00.000Z") });

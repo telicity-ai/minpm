@@ -1,34 +1,34 @@
-// minpm 레지스트리를 자기 Cloudflare 계정에 배포하는 별도 프로젝트의 최소 설정.
-// 이 디렉터리를 새 저장소로 복사하고 example.com 주소와 자원 이름만 바꿔 쓴다.
-// 절차와 바인딩 계약은 minpm 저장소의 docs/operations/deploy.md에 있다.
+// Minimal config for a separate project that deploys the minpm registry to your own Cloudflare account.
+// Copy this directory into a new repository and change only the example.com address and resource names.
+// The procedure and binding contract are in docs/operations/deploy.md in the minpm repository.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "minpm-registry",
-  // 코드는 @minpm/worker 패키지에 있다. src/index.ts는 그 default export를 다시 내보내기만 한다.
+  // The code lives in the @minpm/worker package. src/index.ts only re-exports that default export.
   "main": "src/index.ts",
-  // 쓰는 @minpm/worker 버전의 apps/worker/wrangler.jsonc 값보다 이르게 두지 않는다.
+  // Do not set this earlier than the apps/worker/wrangler.jsonc value of the @minpm/worker version in use.
   "compatibility_date": "2026-11-01",
-  // 레지스트리는 REGISTRY_URL 주소 하나로만 연다. workers.dev나 preview URL을 열어 두면
-  // 같은 레지스트리에 다른 origin이 생긴다.
+  // The registry is served only at the REGISTRY_URL address. Leaving workers.dev or preview URLs enabled
+  // creates another origin for the same registry.
   "workers_dev": false,
   "preview_urls": false,
-  // REGISTRY_URL의 호스트를 custom domain으로 연결한다.
-  // 하위 경로(https://example.com/npm/)를 쓰면 { "pattern": "example.com/npm/*", "zone_name": "example.com" }로 바꾼다.
+  // Attach the REGISTRY_URL host as a custom domain.
+  // For a subpath (https://example.com/npm/), switch to { "pattern": "example.com/npm/*", "zone_name": "example.com" }.
   "routes": [{ "pattern": "npm.example.com", "custom_domain": true }],
   "observability": {
     "enabled": true
   },
   "vars": {
-    // 레지스트리 공개 주소. lockfile에 tarball URL로 기록되므로 첫 설치 전에 정하고 바꾸지 않는다.
-    // wrangler deploy는 대시보드에서 바꾼 vars를 이 파일 값으로 덮어쓴다. 여기서만 바꾼다.
+    // Public registry address. Recorded in lockfiles as the tarball URL, so set it before the first install and do not change it.
+    // wrangler deploy overwrites vars changed in the dashboard with the values in this file. Change them only here.
     "REGISTRY_URL": "https://npm.example.com/",
-    // `minpm login`을 쓰려면 Cloudflare Access 애플리케이션을 REGISTRY_URL 아래 /-/web/* 경로에만 만들고
-    // 팀 도메인과 애플리케이션 AUD 태그를 적는다. 비워 두면 minpm login은 403으로 막힌다.
+    // To use `minpm login`, create a Cloudflare Access application only on the /-/web/* path under REGISTRY_URL
+    // and set the team domain and the application AUD tag. Left empty, minpm login is blocked with 403.
     "ACCESS_TEAM_DOMAIN": "",
     "ACCESS_AUD": ""
   },
-  // 인증 없이 받는 auth 엔드포인트(/-/auth/*)의 IP별 요청 상한. 빼면 그 엔드포인트는 503으로 닫힌다.
-  // namespace_id는 계정 안에서 이 상한을 구분하는 임의의 정수 문자열이다.
+  // Per-IP request limit for auth endpoints that accept unauthenticated requests (/-/auth/*). Omit this and those endpoints fail closed with 503.
+  // namespace_id is an arbitrary integer string that distinguishes this limit within the account.
   "ratelimits": [
     {
       "name": "AUTH_RATE_LIMIT",
@@ -36,20 +36,20 @@
       "simple": { "limit": 10, "period": 60 }
     }
   ],
-  // 바인딩 이름(BLOBS, DB, REGISTRY_URL, TOKEN_PEPPER, ACCESS_TEAM_DOMAIN, ACCESS_AUD, AUTH_RATE_LIMIT)은
-  // @minpm/worker와의 계약이라 바꾸지 않는다.
-  // bucket_name, database_name, Worker name은 바꿔도 된다.
-  // tarball 원본 저장소. public 접근(r2.dev, custom domain)은 열지 않는다.
+  // Binding names (BLOBS, DB, REGISTRY_URL, TOKEN_PEPPER, ACCESS_TEAM_DOMAIN, ACCESS_AUD, AUTH_RATE_LIMIT)
+  // are a contract with @minpm/worker and must not change.
+  // bucket_name, database_name, and the Worker name may change.
+  // Tarball object store. Do not enable public access (r2.dev, custom domain).
   "r2_buckets": [
     {
       "binding": "BLOBS",
       "bucket_name": "minpm-blobs"
     }
   ],
-  // database_id는 적지 않는다. 첫 배포 전에 `wrangler d1 create <database_name>`으로 만들고 migration을 적용하면
-  // wrangler deploy가 같은 이름의 D1에 연결한다. 배포가 migration보다 먼저면 Worker가 빈 D1로 요청을 받는다.
-  // migration은 @minpm/metadata-d1 패키지에 들어 있다. 이 경로가 node_modules 바로 아래에 있도록
-  // package.json에 @minpm/metadata-d1을 @minpm/worker와 같은 버전으로 직접 의존한다.
+  // Do not set database_id. Before the first deploy, create it with `wrangler d1 create <database_name>` and apply migrations;
+  // wrangler deploy then binds the D1 database of the same name. If deploy runs before migrations, the Worker serves an empty D1.
+  // Migrations ship in the @minpm/metadata-d1 package. Depend on @minpm/metadata-d1 directly in package.json, at the same
+  // version as @minpm/worker, so this path sits directly under node_modules.
   "d1_databases": [
     {
       "binding": "DB",
@@ -57,12 +57,12 @@
       "migrations_dir": "node_modules/@minpm/metadata-d1/migrations"
     }
   ],
-  // scheduled 핸들러가 임대가 만료된 STAGING 버전을 재조정한다.
+  // The scheduled handler reconciles STAGING versions whose lease has expired.
   "triggers": {
     "crons": ["*/15 * * * *"]
   },
-  // 토큰 keyed hash용 pepper. 새 Worker는 이 secret 없이 배포되지 않으므로
-  // 첫 배포는 wrangler deploy --secrets-file로 함께 올린다.
+  // Pepper for token keyed hashes. A new Worker will not deploy without this secret, so
+  // the first deploy uploads it together via wrangler deploy --secrets-file.
   "secrets": {
     "required": ["TOKEN_PEPPER"]
   }

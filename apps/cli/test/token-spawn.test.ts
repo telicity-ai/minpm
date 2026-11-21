@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createToken, type TokenCommandDeps } from "../src/commands/token.ts";
 import { runWranglerProcess, WranglerNotStartedError } from "../src/token/wrangler.ts";
 
-// 가짜가 아닌 실제 spawn 경로를 탄다. shebang 스크립트는 Windows에서 돌지 않는다.
-describe.skipIf(process.platform === "win32")("runWranglerProcess (실제 spawn)", () => {
+// Takes the real spawn path, not a fake. Shebang scripts do not run on Windows.
+describe.skipIf(process.platform === "win32")("runWranglerProcess (real spawn)", () => {
   let dir: string;
 
   beforeEach(async () => {
@@ -24,7 +24,7 @@ describe.skipIf(process.platform === "win32")("runWranglerProcess (실제 spawn)
     await chmod(file, 0o755);
   }
 
-  // 환경 전체를 덤프하지 않고 필요한 사실만 보고한다. needle(pepper·토큰 원문)은 스크립트 소스에 박아 환경 변수로 노출하지 않는다.
+  // Reports only the facts we need, not a full environment dump. Needles (pepper and token plaintext) are embedded in the script source so they are not exposed as environment variables.
   const factsScript = (needles: string[], dumpTo?: string) => `
 const needles = ${JSON.stringify(needles)};
 const env = process.env;
@@ -41,10 +41,10 @@ ${dumpTo ? `require("node:fs").writeFileSync(${JSON.stringify(dumpTo)}, JSON.str
 process.stderr.write("err-out");
 process.exit(Number(env.MINPM_TEST_EXIT ?? 0));`;
 
-  // 호스트 환경을 통째로 넘기지 않는다. node를 찾는 데 필요한 PATH와 테스트 변수만 준다.
+  // Does not pass the whole host environment. Gives only PATH, needed to find node, and the test variables.
   const childEnv = (extra: Record<string, string> = {}) => ({ PATH: process.env.PATH ?? "", ...extra });
 
-  it("자식 환경에서 TOKEN_PEPPER만 빠지고 나머지는 전달된다", async () => {
+  it("drops only TOKEN_PEPPER from the child environment and forwards the rest", async () => {
     await installFake(factsScript(["super-secret-pepper"]));
     const result = await runWranglerProcess(["x"], {
       cwd: dir,
@@ -57,7 +57,7 @@ process.exit(Number(env.MINPM_TEST_EXIT ?? 0));`;
     expect(seen.hasPath).toBe(true);
   });
 
-  it("인자 배열이 shell 해석 없이 그대로 한 인자씩 전달된다", async () => {
+  it("passes the argument array through one argument at a time, without shell interpretation", async () => {
     await installFake(factsScript([]));
     const args = [
       "d1",
@@ -72,7 +72,7 @@ process.exit(Number(env.MINPM_TEST_EXIT ?? 0));`;
     await expect(readFile(join(dir, "pwned"))).rejects.toThrow();
   });
 
-  it("종료 코드, stdout, stderr를 그대로 돌려준다", async () => {
+  it("returns the exit code, stdout, and stderr unchanged", async () => {
     await installFake(factsScript([]));
     const ok = await runWranglerProcess([], { cwd: dir, env: childEnv({ MINPM_TEST_EXIT: "0" }) });
     expect(ok).toMatchObject({ exitCode: 0, stderr: "err-out" });
@@ -82,13 +82,13 @@ process.exit(Number(env.MINPM_TEST_EXIT ?? 0));`;
     expect(failed.stderr).toBe("err-out");
   });
 
-  it("wrangler가 없으면 WranglerNotStartedError다", async () => {
+  it("is a WranglerNotStartedError when wrangler is missing", async () => {
     await expect(runWranglerProcess([], { cwd: dir, env: { PATH: dir } })).rejects.toBeInstanceOf(
       WranglerNotStartedError,
     );
   });
 
-  it("createToken을 기본 실행기로 끝까지 돌려도 자식은 pepper와 원문을 보지 못한다", async () => {
+  it("a full createToken run on the default executor still hides the pepper and plaintext from the child", async () => {
     const record = join(dir, "record.json");
     const pepper = "e2e-pepper-value";
     const token = "minpm_abcdefghijklmnop_E2ESecretE2ESecretE2ESecretE2ESecretE2ESec";

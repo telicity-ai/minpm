@@ -1,52 +1,52 @@
-# 보안 정책
+# Security policy
 
-minpm은 private 패키지와 인증 토큰을 다루는 레지스트리다. 취약점 제보를 환영한다.
+minpm is a registry that handles private packages and auth tokens. Vulnerability reports are welcome.
 
-## 지원 버전
+## Supported versions
 
-1.0 전에는 가장 최근 minor 버전만 보안 수정을 받는다.
+Before 1.0, only the latest minor version receives security fixes.
 
-| 버전  | 지원 |
-| ----- | ---- |
-| 0.1.x | ✅   |
+| Version | Supported |
+| ------- | --------- |
+| 0.1.x   | ✅        |
 
-## 취약점 알리기
+## Reporting a vulnerability
 
-**공개 이슈, PR, Discussions에 올리지 않는다.**
+**Do not file it in a public issue, PR, or Discussion.**
 
-GitHub의 비공개 취약점 제보를 쓴다. 저장소의
-[Security 탭 → Report a vulnerability](https://github.com/telicity-ai/minpm/security/advisories/new)에서 작성한다.
+Use GitHub's private vulnerability reporting. Open it from the repository's
+[Security tab → Report a vulnerability](https://github.com/telicity-ai/minpm/security/advisories/new).
 
-제보에 아래 내용이 있으면 확인이 빠르다.
+A report is faster to confirm when it includes the following.
 
-- 영향받는 패키지와 버전 (`@minpm/worker`, `@minpm/cli` 등)
-- 재현 절차나 개념 증명
-- 예상되는 영향 (예: 인증 없이 tarball 읽기, 다른 scope에 게시)
-- 배포 형태 (호스트 루트 / 하위 경로, Cloudflare Access 사용 여부)
+- Affected package and version (`@minpm/worker`, `@minpm/cli`, and so on)
+- Reproduction steps or a proof of concept
+- Expected impact (for example: reading a tarball without auth, publishing to another scope)
+- Deployment shape (host root / subpath, whether Cloudflare Access is in use)
 
-실제 토큰, pepper, 사내 패키지 내용은 제보에 넣지 않는다. 가짜 값으로 바꿔서 보낸다.
+Do not include real tokens, peppers, or internal package contents in the report. Replace them with fake values.
 
-## 처리 과정
+## Handling
 
-- 영업일 기준 3일 안에 접수를 확인한다.
-- 확인된 취약점은 수정 버전을 내고 GitHub Security Advisory로 공개한다.
-- 수정이 나오기 전에는 내용을 공개하지 않기를 부탁한다. 제보자가 원하면 advisory에 이름을 적는다.
+- We acknowledge receipt within 3 business days.
+- A confirmed vulnerability is fixed in a release and published as a GitHub Security Advisory.
+- Please do not disclose the details before a fix is available. Reporters are credited in the advisory if they want to be.
 
-## 범위
+## Scope
 
-대상
+In scope
 
-- 인증·권한 우회: 인증 전에 R2/D1을 조회함, 토큰 권한이나 scope 제한을 벗어남
-- `minpm login`(Cloudflare Access JWT 검증, PKCE, 일회용 code)과 CI OIDC 교환(JWT 검증, 신뢰 정책)의 결함
-- 토큰·pepper·Authorization 헤더가 로그나 응답에 노출됨
-- private 응답이 공유 캐시에 저장됨
-- 경로·패키지 이름 처리의 결함: 다른 패키지의 tarball을 읽거나 덮어씀, 게시된 버전을 바꿈
-- `@minpm/cli`가 토큰을 저장하거나 `.npmrc`를 고치는 과정의 결함
+- Auth and authorization bypass: reading R2/D1 before authentication, exceeding a token's permission or scope limits
+- Flaws in `minpm login` (Cloudflare Access JWT verification, PKCE, one-time code) and in the CI OIDC exchange (JWT verification, trust policy)
+- Tokens, peppers, or Authorization headers leaked in logs or responses
+- Private responses stored in a shared cache
+- Path and package-name handling flaws: reading or overwriting another package's tarball, changing a published version
+- Flaws in how `@minpm/cli` stores a token or edits `.npmrc`
 
-대상이 아닌 것
+Out of scope
 
-- 운영자의 배포 설정에서 생긴 문제. 예: `workers_dev`를 켜 둠, R2 bucket을 public으로 엶, pepper를 유출함.
-  배포할 때 지켜야 할 설정은 [배포 문서](docs/operations/deploy.md)에 있다. 문서가 틀리거나 위험한 설정을 권하면 그것은 제보 대상이다.
-- Cloudflare 플랫폼(Workers, R2, D1, Access) 자체의 취약점. Cloudflare에 제보한다.
-- 의존성의 취약점 중 minpm에서 실제로 닿지 않는 것
-- 인증된 `publish` 권한자가 자기 scope에 올린 패키지의 내용
+- Problems caused by the operator's deploy configuration. Examples: leaving `workers_dev` enabled, opening an R2 bucket to the public, leaking the pepper.
+  Required deploy settings are in the [deploy doc](docs/operations/deploy.md). If the doc is wrong or recommends a dangerous setting, that is in scope.
+- Vulnerabilities in the Cloudflare platform itself (Workers, R2, D1, Access). Report those to Cloudflare.
+- Dependency vulnerabilities that minpm does not actually reach
+- The contents of a package an authenticated `publish` principal published to its own scope

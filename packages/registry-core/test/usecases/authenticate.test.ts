@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 describe("authenticate", () => {
-  it("유효한 토큰이면 principal을 돌려준다", async () => {
+  it("returns a principal for a valid token", async () => {
     const deps = withNow(createMemoryAuthDeps());
     const { token, publicId } = await seed(deps);
     expect(await authenticate(deps, `Bearer ${token}`)).toEqual({
@@ -48,7 +48,7 @@ describe("authenticate", () => {
     });
   });
 
-  it("grants가 있으면 그대로 담는다", async () => {
+  it("keeps grants as given when they are present", async () => {
     const deps = withNow(createMemoryAuthDeps());
     const grants = { scopes: ["@acme", "@beta"], packages: ["@gamma/x"] };
     const { token } = await seed(deps, { grants, permission: "read", label: null });
@@ -56,21 +56,21 @@ describe("authenticate", () => {
     expect(result).toMatchObject({ ok: true, principal: { label: null, scopes: { permission: "read", grants } } });
   });
 
-  it("빈 grants도 그대로 담는다 (제한 없음으로 바뀌지 않는다)", async () => {
+  it("keeps empty grants as given (they are not rewritten to unrestricted)", async () => {
     const deps = withNow(createMemoryAuthDeps());
     const { token } = await seed(deps, { grants: { scopes: [], packages: [] } });
     const result = await authenticate(deps, `Bearer ${token}`);
     expect(result).toMatchObject({ ok: true, principal: { scopes: { grants: { scopes: [], packages: [] } } } });
   });
 
-  it("grants가 null이면 키 자체가 없다", async () => {
+  it("when grants is null the key itself is absent", async () => {
     const deps = withNow(createMemoryAuthDeps());
     const { token } = await seed(deps);
     const result = await authenticate(deps, `Bearer ${token}`);
     expect(result.ok && "grants" in result.principal.scopes).toBe(false);
   });
 
-  it("principal에 해시나 secret을 담지 않는다", async () => {
+  it("the principal does not carry the hash or the secret", async () => {
     const deps = withNow(createMemoryAuthDeps());
     const { token, tokenHash } = await seed(deps);
     const serialized = JSON.stringify(await authenticate(deps, `Bearer ${token}`));
@@ -78,7 +78,7 @@ describe("authenticate", () => {
     expect(serialized).not.toContain(token.split("_")[2] ?? "");
   });
 
-  it("실패 이유를 구분하지 않는다", async () => {
+  it("does not distinguish failure reasons", async () => {
     const deps = withNow(createMemoryAuthDeps());
     const valid = await seed(deps);
     const expired = await seed(deps, { expiresAt: new Date(NOW.getTime() - 1) });
@@ -102,19 +102,19 @@ describe("authenticate", () => {
     }
   });
 
-  it("만료 직전까지는 허용한다", async () => {
+  it("allows a token until just before expiry", async () => {
     const deps = withNow(createMemoryAuthDeps());
     const { token } = await seed(deps, { expiresAt: new Date(NOW.getTime() + 1) });
     expect((await authenticate(deps, `Bearer ${token}`)).ok).toBe(true);
   });
 
-  it("다른 pepper로 만든 토큰은 거부한다", async () => {
+  it("rejects a token made with a different pepper", async () => {
     const deps = withNow(createMemoryAuthDeps("server-pepper"));
     const { token } = await seed(deps, {}, "other-pepper");
     expect(await authenticate(deps, `Bearer ${token}`)).toEqual({ ok: false });
   });
 
-  it("형식이 틀리면 저장소를 조회하지 않는다", async () => {
+  it("does not query the store when the format is wrong", async () => {
     const deps = withNow(createMemoryAuthDeps());
     const spy = vi.spyOn(deps.tokens, "findTokenByPublicId");
     await authenticate(deps, null);
@@ -123,7 +123,7 @@ describe("authenticate", () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it("모르는 id여도 해시 계산을 건너뛰지 않는다", async () => {
+  it("does not skip the hash computation for an unknown id", async () => {
     const deps = withNow(createMemoryAuthDeps());
     const unknown = await generateToken("test-pepper");
     const sign = vi.spyOn(crypto.subtle, "sign");
@@ -131,7 +131,7 @@ describe("authenticate", () => {
     expect(sign).toHaveBeenCalledTimes(1);
   });
 
-  it("저장소가 던지면 그대로 reject한다", async () => {
+  it("rejects with the store's error unchanged", async () => {
     const deps = withNow(createMemoryAuthDeps());
     vi.spyOn(deps.tokens, "findTokenByPublicId").mockRejectedValue(new Error("d1 down"));
     const { token } = await generateToken("test-pepper");

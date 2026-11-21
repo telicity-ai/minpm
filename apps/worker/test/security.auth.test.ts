@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { createAuthApp } from "./support/auth-fixture.ts";
 
-/** 권한 매트릭스 (§10.2, NFR-03). 실제 라우트 테이블과 in-memory 토큰 저장소로 게이트를 검사한다. */
+/** Permission matrix (§10.2, NFR-03). Checks the gate with the real route table and an in-memory token store. */
 describe("access control (INV-4)", () => {
-  /** 게이트를 통과했는지: 401·403이 아니고 `makeContext`가 그 principal로 1회 불렸다. 핸들러 구현 상태에는 의존하지 않는다. */
+  /** Whether the gate was passed: not 401 or 403, and `makeContext` was called once with that principal. Does not depend on the handler's implementation status. */
   function expectPassed(res: Response, app: ReturnType<typeof createAuthApp>, publicId: string): void {
     expect([401, 403]).not.toContain(res.status);
     expect(app.contexts).toHaveLength(1);
     expect(app.contexts[0]?.tokenId).toBe(publicId);
   }
 
-  it("토큰 누락 시 packument·version·tarball을 모두 401로 차단한다", async () => {
+  it("blocks packument, version, and tarball with 401 when the token is missing", async () => {
     const app = createAuthApp();
     for (const [method, path] of [
       ["GET", "/@acme%2fui"],
@@ -24,7 +24,7 @@ describe("access control (INV-4)", () => {
     expect(app.contexts).toEqual([]);
   });
 
-  it("만료된 토큰을 거부한다", async () => {
+  it("rejects an expired token", async () => {
     const now = new Date("2026-03-01T00:00:00.000Z");
     const past = await createAuthApp({ now });
     const expired = await past.issueToken({ permission: "read", expiresAt: new Date(now.getTime() - 60_000) });
@@ -39,7 +39,7 @@ describe("access control (INV-4)", () => {
     expectPassed(res, past, justBefore.publicId);
   });
 
-  it("회수된 토큰은 즉시 거부한다", async () => {
+  it("rejects a revoked token immediately", async () => {
     const app = createAuthApp();
     const { token, publicId, record } = await app.issueToken({ permission: "read" });
     expectPassed(await app.send("GET", "/@acme%2fui", { token }), app, publicId);
@@ -50,7 +50,7 @@ describe("access control (INV-4)", () => {
     expect(app.contexts).toHaveLength(1);
   });
 
-  it("read 토큰으로 publish·dist-tag 변경을 거부한다", async () => {
+  it("rejects publish and dist-tag changes with a read token", async () => {
     const app = createAuthApp();
     const { token, publicId } = await app.issueToken({ permission: "read" });
     for (const [method, path] of [
@@ -66,7 +66,7 @@ describe("access control (INV-4)", () => {
     expectPassed(await app.send("GET", "/-/package/@acme%2fui/dist-tags", { token }), app, publicId);
   });
 
-  it("package scope allowlist 밖의 패키지를 거부한다", async () => {
+  it("rejects a package outside the package scope allowlist", async () => {
     const app = createAuthApp();
     const { token, publicId } = await app.issueToken({ permission: "read", packageScopes: ["@acme"] });
     for (const path of ["/@other%2fui", "/left-pad"]) {
@@ -80,7 +80,7 @@ describe("access control (INV-4)", () => {
 });
 
 describe("GET /-/whoami", () => {
-  it("유효한 토큰이면 label을 username으로 돌려주고 no-store다", async () => {
+  it("with a valid token, returns the label as username and no-store", async () => {
     const app = createAuthApp();
     const { token } = await app.issueToken({ permission: "read", label: "ci-bot" });
     const res = await app.send("GET", "/-/whoami", { token });
@@ -89,7 +89,7 @@ describe("GET /-/whoami", () => {
     expect(await res.json()).toEqual({ username: "ci-bot" });
   });
 
-  it("label이 없으면 토큰 공개 id를 username으로 쓰고 응답에 토큰 원문·해시가 없다", async () => {
+  it("when label is missing, uses the token public id as username and the response has no token plaintext or hash", async () => {
     const app = createAuthApp();
     const { token, publicId, record } = await app.issueToken({ permission: "read", label: null });
     const res = await app.send("GET", "/-/whoami", { token });
@@ -101,7 +101,7 @@ describe("GET /-/whoami", () => {
     expect([...res.headers.values()].join("\n")).not.toContain(token);
   });
 
-  it("토큰이 없으면 401", async () => {
+  it("is 401 without a token", async () => {
     const app = createAuthApp();
     const res = await app.send("GET", "/-/whoami");
     expect(res.status).toBe(401);

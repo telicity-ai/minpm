@@ -19,12 +19,12 @@ const blobRef = (seed: string): BlobRef => ({
   sizeBytes: 100,
 });
 
-/** 공유 저장소(D1)에서도 테스트가 겹치지 않게 패키지 이름을 매번 새로 만든다. */
+/** Makes a fresh package name each time so tests do not collide even on a shared store (D1). */
 const uniqueName = () => `@contract/p-${crypto.randomUUID().slice(0, 8)}`;
 
 /**
- * MetadataStore 계약 (`storage-ports/src/metadata-store.ts`). 모든 어댑터가 통과해야 한다.
- * 시각은 입력의 `now`로만 정해지므로 임대 만료를 시계 조작 없이 검사한다.
+ * MetadataStore contract (`storage-ports/src/metadata-store.ts`). Every adapter must pass it.
+ * Time is taken only from the input `now`, so lease expiry is tested without moving the clock.
  */
 export function metadataStoreContract(label: string, createStore: () => MetadataStore | Promise<MetadataStore>): void {
   describe(`MetadataStore contract: ${label}`, () => {
@@ -50,21 +50,21 @@ export function metadataStoreContract(label: string, createStore: () => Metadata
       return { store, name, reserve, commit, publish };
     }
 
-    it("reserve는 임대 만료 시각을 now + leaseMs로 돌려준다", async () => {
+    it("reserve returns a lease expiry of now + leaseMs", async () => {
       const { reserve } = await setup();
       const r = await reserve("1.0.0");
       expect(r.reservationId).toBeTruthy();
       expect(r.leaseExpiresAt.getTime()).toBe(T0.getTime() + LEASE_MS);
     });
 
-    it("STAGING 버전은 조회에 노출되지 않는다 (패키지에 AVAILABLE이 없으면 null)", async () => {
+    it("a STAGING version is not visible to reads (null when the package has no AVAILABLE version)", async () => {
       const { store, name, reserve } = await setup();
       await reserve("1.0.0");
       expect(await store.resolvePackage(name)).toBeNull();
       expect(await store.resolveVersion(name, "1.0.0")).toBeNull();
     });
 
-    it("commit하면 AVAILABLE이 되고 dist-tag가 기록된다", async () => {
+    it("commit makes the version AVAILABLE and records the dist-tag", async () => {
       const { store, name, publish } = await setup();
       await publish("1.0.0", ["latest", "next"], at(1000));
       const pkg = await store.resolvePackage(name);
@@ -76,19 +76,19 @@ export function metadataStoreContract(label: string, createStore: () => Metadata
       expect(await store.resolveVersion(name, "1.0.0")).toMatchObject({ version: "1.0.0", blob: blobRef("1.0.0") });
     });
 
-    it("INV-1: AVAILABLE 버전을 다시 예약하면 VersionConflictError", async () => {
+    it("INV-1: reserving an AVAILABLE version again throws VersionConflictError", async () => {
       const { reserve, publish } = await setup();
       await publish("1.0.0");
       await expect(reserve("1.0.0", at(LEASE_MS * 10))).rejects.toThrow(VersionConflictError);
     });
 
-    it("INV-1: 임대가 유효한 STAGING을 다시 예약하면 VersionConflictError", async () => {
+    it("INV-1: reserving a STAGING version whose lease is still valid throws VersionConflictError", async () => {
       const { reserve } = await setup();
       await reserve("1.0.0");
       await expect(reserve("1.0.0", at(LEASE_MS - 1))).rejects.toThrow(VersionConflictError);
     });
 
-    it("동시 예약에서 성공은 정확히 하나", async () => {
+    it("concurrent reserves yield exactly one success", async () => {
       const { reserve } = await setup();
       const results = await Promise.allSettled(Array.from({ length: 8 }, () => reserve("1.0.0")));
       expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
@@ -99,7 +99,7 @@ export function metadataStoreContract(label: string, createStore: () => Metadata
       }
     });
 
-    it("임대가 만료된 STAGING은 새 reservation으로 넘겨받고, 이전 reservation의 commit은 거부된다", async () => {
+    it("an expired STAGING lease is taken over by a new reservation, and the previous reservation's commit is rejected", async () => {
       const { store, name, reserve, commit } = await setup();
       const first = await reserve("1.0.0", T0, "first");
       const second = await reserve("1.0.0", at(LEASE_MS), "second");
@@ -109,14 +109,14 @@ export function metadataStoreContract(label: string, createStore: () => Metadata
       expect((await store.resolveVersion(name, "1.0.0"))?.blob).toEqual(blobRef("second"));
     });
 
-    it("임대가 만료됐어도 아직 넘겨받지 않았다면 commit할 수 있다", async () => {
+    it("an expired lease can still be committed if it has not been taken over", async () => {
       const { store, name, reserve, commit } = await setup();
       const r = await reserve("1.0.0");
       await commit("1.0.0", r.reservationId, ["latest"], at(LEASE_MS * 5));
       expect(await store.resolveVersion(name, "1.0.0")).not.toBeNull();
     });
 
-    it("같은 reservation의 commit을 다시 호출하면 아무것도 바꾸지 않고 성공한다 (멱등)", async () => {
+    it("committing the same reservation again succeeds and changes nothing (idempotent)", async () => {
       const { store, name, reserve, commit } = await setup();
       const r = await reserve("1.0.0");
       await commit("1.0.0", r.reservationId, ["latest"], at(1000));
@@ -126,14 +126,14 @@ export function metadataStoreContract(label: string, createStore: () => Metadata
       expect(pkg?.updatedAt).toEqual(at(1000));
     });
 
-    it("없는 reservation이나 다른 reservationId의 commit은 ReservationLostError", async () => {
+    it("a missing reservation or a different reservationId throws ReservationLostError", async () => {
       const { reserve, commit } = await setup();
       await expect(commit("9.9.9", "nope")).rejects.toThrow(ReservationLostError);
       await reserve("1.0.0");
       await expect(commit("1.0.0", "someone-else")).rejects.toThrow(ReservationLostError);
     });
 
-    it("버전은 publishedAt 오름차순으로 돌려준다", async () => {
+    it("versions are returned in publishedAt ascending order", async () => {
       const { store, name, publish } = await setup();
       await publish("1.1.0", ["latest"], at(2000));
       await publish("1.0.0", [], at(1000));
@@ -141,7 +141,7 @@ export function metadataStoreContract(label: string, createStore: () => Metadata
       expect(pkg?.versions.map((v) => v.version)).toEqual(["1.0.0", "1.1.0"]);
     });
 
-    it("updateTag는 AVAILABLE 버전으로만 태그를 옮기고 updatedAt을 갱신한다 (INV-3)", async () => {
+    it("updateTag moves a tag only onto an AVAILABLE version and updates updatedAt (INV-3)", async () => {
       const { store, name, reserve, publish } = await setup();
       await publish("1.0.0");
       await publish("1.1.0", [], at(1000));
@@ -158,7 +158,7 @@ export function metadataStoreContract(label: string, createStore: () => Metadata
       ).rejects.toThrow(VersionNotAvailableError);
     });
 
-    it("updateTag(null)은 태그를 지우고, 없는 태그를 지워도 오류가 아니며 updatedAt은 그대로다", async () => {
+    it("updateTag(null) deletes the tag; deleting a missing tag is not an error and leaves updatedAt unchanged", async () => {
       const { store, name, publish } = await setup();
       await publish("1.0.0", ["latest", "next"], at(1000));
       await store.updateTag({ packageName: name, tag: "next", version: null, now: at(2000) });
@@ -167,14 +167,14 @@ export function metadataStoreContract(label: string, createStore: () => Metadata
       expect((await store.resolvePackage(name))?.updatedAt).toEqual(at(2000));
     });
 
-    it("없는 패키지에 updateTag하면 PackageNotFoundError", async () => {
+    it("updateTag on a missing package throws PackageNotFoundError", async () => {
       const { store } = await setup();
       await expect(
         store.updateTag({ packageName: uniqueName(), tag: "latest", version: "1.0.0", now: T0 }),
       ).rejects.toThrow(PackageNotFoundError);
     });
 
-    it("없는 패키지·버전 조회는 null", async () => {
+    it("looking up a missing package or version is null", async () => {
       const { store, name, publish } = await setup();
       expect(await store.resolvePackage(uniqueName())).toBeNull();
       await publish("1.0.0");

@@ -1,8 +1,8 @@
 declare namespace Cloudflare {
   interface Env {
-    /** vitest.config.ts가 readD1Migrations()로 읽어 주입한다. */
+    /** Injected by vitest.config.ts via readD1Migrations(). */
     TEST_MIGRATIONS: import("cloudflare:test").D1Migration[];
-    /** vitest.config.ts가 만든 빈 D1. migration 변환 테스트만 쓴다. */
+    /** Empty D1 created by vitest.config.ts. Used only by the migration conversion test. */
     MIGRATION_TEST_DB: D1Database;
   }
 }

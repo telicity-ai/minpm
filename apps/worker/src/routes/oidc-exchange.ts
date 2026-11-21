@@ -3,11 +3,11 @@ import type { OidcContext } from "../context.ts";
 import { jsonResponse, oidcExchangeError } from "../http.ts";
 
 /**
- * `POST /-/npm/v1/oidc/token/exchange/package/{name}` — npm trusted publishing의 OIDC 교환 (ADR-07 §1).
- * 게이트(`auth: "oidc"`)가 요청 상한, 패키지 이름, JWT 서명을 검증한 뒤에만 불린다. 요청 본문은 없다.
+ * `POST /-/npm/v1/oidc/token/exchange/package/{name}` — OIDC exchange for npm trusted publishing (ADR-07 §1).
+ * Called only after the gate (`auth: "oidc"`) verifies the request limit, package name, and JWT signature. There is no request body.
  *
- * 응답: `{"token":"minpm_…"}`. npm CLI는 이 토큰을 그 레지스트리의 `_authToken`으로 설정한 뒤 게시한다.
- * 실패는 모두 같은 401이다. 실패 이유와 서명된 클레임은 운영자가 정책을 고칠 수 있도록 로그에만 남긴다 (ADR-07 §9).
+ * Response: `{"token":"minpm_…"}`. The npm CLI sets this token as that registry's `_authToken` and then publishes.
+ * Every failure is the same 401. The failure reason and signed claims are logged only, so the operator can fix policy (ADR-07 §9).
  */
 export async function oidcExchange(ctx: OidcContext): Promise<Response> {
   const { pkg, claims } = ctx;

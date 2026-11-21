@@ -11,7 +11,7 @@ async function sample(text: string) {
   return { bytes, attrs: { integrity: `sha512-${btoa(binary)}`, sizeBytes: bytes.byteLength } };
 }
 
-/** 조건부 put이 항상 실패하고(키가 있다고 응답) head는 null인, 삭제와 경쟁하는 R2 */
+/** R2 that always fails a conditional put (reports the key exists) and returns a null head: a delete race */
 function racingBucket() {
   const calls = { put: 0, head: 0 };
   const bucket = {
@@ -27,15 +27,15 @@ function racingBucket() {
   return { bucket, calls };
 }
 
-describe("R2BindingBlobStore 삭제 경쟁", () => {
-  it("조건부 put이 실패했는데 head가 null이면 put을 다시 시도하고, 횟수를 제한한다", async () => {
+describe("R2BindingBlobStore delete race", () => {
+  it("retries put when a conditional put fails and head is null, and caps the attempts", async () => {
     const { bucket, calls } = racingBucket();
     const { bytes, attrs } = await sample("race");
     await expect(new R2BindingBlobStore(bucket).putIfAbsent("k", bytes, attrs)).rejects.toThrow(/deleted concurrently/);
     expect(calls).toEqual({ put: 3, head: 3 });
   });
 
-  it("재시도에서 put이 성공하면 created를 돌려준다", async () => {
+  it("returns created when put succeeds on a retry", async () => {
     const { bytes, attrs } = await sample("retry");
     let puts = 0;
     const stored = {

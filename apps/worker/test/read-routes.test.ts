@@ -53,12 +53,12 @@ async function seed(deps: RegistryDeps, options: SeedOptions = {}) {
   }
 }
 
-/** octet-stream 응답은 `.text()` 경고가 나므로 바이트로 읽어 디코딩한다. */
+/** An octet-stream response warns on `.text()`, so read the bytes and decode them. */
 async function bodyText(res: Response): Promise<string> {
   return new TextDecoder().decode(await res.arrayBuffer());
 }
 
-/** `blobs.get`이 돌려주는 스트림의 `cancel()` 호출 횟수를 센다. */
+/** Counts `cancel()` calls on the stream `blobs.get` returns. */
 function observeCancels(inner: RegistryDeps) {
   let cancelled = 0;
   const observed: RegistryDeps = {
@@ -103,7 +103,7 @@ afterEach(() => {
 });
 
 describe("packument", () => {
-  it("scoped 이름은 %2f 형태와 슬래시 형태 모두 200이다", async () => {
+  it("a scoped name is 200 in both the %2f form and the slash form", async () => {
     await seed(deps);
     for (const path of ["/@acme%2fui", "/@acme/ui"]) {
       const res = await app.send("GET", path);
@@ -112,7 +112,7 @@ describe("packument", () => {
     }
   });
 
-  it("unscoped 패키지", async () => {
+  it("an unscoped package", async () => {
     await seed(deps, { name: "left-pad", version: "2.0.0" });
     const res = await app.send("GET", "/left-pad");
     expect(res.status).toBe(200);
@@ -120,7 +120,7 @@ describe("packument", () => {
     expect(doc.versions["2.0.0"]?.dist.tarball).toBe("https://registry.test/left-pad/-/left-pad-2.0.0.tgz");
   });
 
-  it("전체 packument 헤더와 본문", async () => {
+  it("full packument headers and body", async () => {
     await seed(deps);
     const res = await app.send("GET", "/@acme%2fui");
     expect(res.headers.get("content-type")).toBe("application/json");
@@ -139,7 +139,7 @@ describe("packument", () => {
     });
   });
 
-  it("축약 packument는 vnd.npm.install-v1+json이고 필요한 필드만 담는다", async () => {
+  it("the abbreviated packument is vnd.npm.install-v1+json and contains only the needed fields", async () => {
     await seed(deps);
     const res = await app.send("GET", "/@acme%2fui", { headers: { accept: ABBREVIATED } });
     expect(res.status).toBe(200);
@@ -154,14 +154,14 @@ describe("packument", () => {
     });
   });
 
-  it("전체와 축약의 ETag는 다르다", async () => {
+  it("the full and abbreviated ETags differ", async () => {
     await seed(deps);
     const full = await app.send("GET", "/@acme%2fui");
     const abbreviated = await app.send("GET", "/@acme%2fui", { headers: { accept: ABBREVIATED } });
     expect(full.headers.get("etag")).not.toBe(abbreviated.headers.get("etag"));
   });
 
-  it("If-None-Match가 일치하면 본문 없는 304 (약한 비교, 목록, *)", async () => {
+  it("a matching If-None-Match is a bodyless 304 (weak comparison, list, *)", async () => {
     await seed(deps);
     const etag = (await app.send("GET", "/@acme%2fui")).headers.get("etag") as string;
     const bare = etag.replace(/^W\//, "");
@@ -175,7 +175,7 @@ describe("packument", () => {
     }
   });
 
-  it("If-None-Match가 다르면 200, 전체의 ETag로 축약을 요청해도 200", async () => {
+  it("a different If-None-Match is 200, and requesting the abbreviated form with the full ETag is also 200", async () => {
     await seed(deps);
     const etag = (await app.send("GET", "/@acme%2fui")).headers.get("etag") as string;
     expect((await app.send("GET", "/@acme%2fui", { headers: { "if-none-match": 'W/"nope"' } })).status).toBe(200);
@@ -183,7 +183,7 @@ describe("packument", () => {
     expect(res.status).toBe(200);
   });
 
-  it("없는 패키지와 STAGING만 있는 패키지는 404", async () => {
+  it("a missing package and a package that has only STAGING are 404", async () => {
     await seed(deps, { name: "@acme/staged", staging: true });
     for (const path of ["/@acme%2fnone", "/@acme%2fstaged"]) {
       const res = await app.send("GET", path);
@@ -192,7 +192,7 @@ describe("packument", () => {
     }
   });
 
-  it("HEAD는 405 그대로", async () => {
+  it("HEAD stays 405", async () => {
     await seed(deps);
     expect((await app.send("HEAD", "/@acme%2fui")).status).toBe(405);
     expect((await app.send("HEAD", "/@acme%2fui/1.0.0")).status).toBe(405);
@@ -200,7 +200,7 @@ describe("packument", () => {
 });
 
 describe("version manifest", () => {
-  it("AVAILABLE 버전은 dist를 담아 200", async () => {
+  it("an AVAILABLE version is 200 and includes dist", async () => {
     await seed(deps);
     const res = await app.send("GET", "/@acme%2fui/1.0.0");
     expect(res.status).toBe(200);
@@ -212,7 +212,7 @@ describe("version manifest", () => {
     expect(doc.dist.integrity).toMatch(/^sha512-/);
   });
 
-  it("없는 버전과 STAGING 버전은 404", async () => {
+  it("a missing version and a STAGING version are 404", async () => {
     await seed(deps);
     await seed(deps, { version: "2.0.0", staging: true });
     expect((await app.send("GET", "/@acme%2fui/9.9.9")).status).toBe(404);
@@ -223,7 +223,7 @@ describe("version manifest", () => {
 describe("tarball", () => {
   const path = "/@acme/ui/-/ui-1.0.0.tgz";
 
-  it("GET은 본문과 헤더를 돌려준다", async () => {
+  it("GET returns the body and headers", async () => {
     await seed(deps);
     const res = await app.send("GET", path);
     expect(res.status).toBe(200);
@@ -235,7 +235,7 @@ describe("tarball", () => {
     expect(res.headers.get("cache-control")).toBe("private, no-store");
   });
 
-  it("HEAD는 본문 없이 Content-Length를 돌려준다", async () => {
+  it("HEAD returns Content-Length with no body", async () => {
     await seed(deps);
     const res = await app.send("HEAD", path);
     expect(res.status).toBe(200);
@@ -245,7 +245,7 @@ describe("tarball", () => {
     expect(res.headers.get("etag")).not.toBeNull();
   });
 
-  it("%2f 형태의 이름 경로도 같다", async () => {
+  it("the %2f form of the name path is the same", async () => {
     await seed(deps);
     expect((await app.send("GET", "/@acme%2fui/-/ui-1.0.0.tgz")).status).toBe(200);
   });
@@ -257,7 +257,7 @@ describe("tarball", () => {
     ["bytes=4-100", "456789", "bytes 4-9/10"],
     ["bytes=0-0", "0", "bytes 0-0/10"],
     ["BYTES=0-3", "0123", "bytes 0-3/10"],
-  ])("Range %s는 206", async (range, body, contentRange) => {
+  ])("Range %s is 206", async (range, body, contentRange) => {
     await seed(deps);
     const res = await app.send("GET", path, { headers: { range } });
     expect(res.status).toBe(206);
@@ -267,7 +267,7 @@ describe("tarball", () => {
   });
 
   it.each([`bytes=0-${"9".repeat(30)}`, `bytes=${"9".repeat(400)}-`, `bytes=-${"9".repeat(30)}`])(
-    "안전 정수를 넘는 Range는 무시하고 전체 200",
+    "a Range past the safe integer is ignored and the whole body is 200",
     async (range) => {
       await seed(deps);
       const res = await app.send("GET", path, { headers: { range } });
@@ -276,7 +276,7 @@ describe("tarball", () => {
     },
   );
 
-  it("304와 HEAD는 열어 둔 body 스트림을 취소한다", async () => {
+  it("304 and HEAD cancel the body stream they opened", async () => {
     await seed(deps);
     const spy = observeCancels(deps);
     const spied = createTestApp({ principal: principal("read"), deps: spy.deps });
@@ -289,7 +289,7 @@ describe("tarball", () => {
   });
 
   it.each(["bytes=0-1,4-5", "bytes=abc", "items=0-3", "bytes=5-2", "bytes=-", "garbage"])(
-    "잘못된·지원하지 않는 Range(%s)는 무시하고 전체 200",
+    "a bad or unsupported Range (%s) is ignored and the whole body is 200",
     async (range) => {
       await seed(deps);
       const res = await app.send("GET", path, { headers: { range } });
@@ -298,14 +298,14 @@ describe("tarball", () => {
     },
   );
 
-  it("If-Range가 있으면 Range를 무시하고 전체 200", async () => {
+  it("with If-Range, Range is ignored and the whole body is 200", async () => {
     await seed(deps);
     const res = await app.send("GET", path, { headers: { range: "bytes=0-3", "if-range": '"x"' } });
     expect(res.status).toBe(200);
     expect(await bodyText(res)).toBe(BODY);
   });
 
-  it("HEAD에는 Range를 적용하지 않는다", async () => {
+  it("Range is not applied to HEAD", async () => {
     await seed(deps);
     const res = await app.send("HEAD", path, { headers: { range: "bytes=0-3" } });
     expect(res.status).toBe(200);
@@ -313,7 +313,7 @@ describe("tarball", () => {
   });
 
   it.each(["bytes=10-", "bytes=20-30", "bytes=-0"])(
-    "만족 불가 Range(%s)는 416과 Content-Range: bytes */size",
+    "an unsatisfiable Range (%s) is 416 and Content-Range: bytes */size",
     async (range) => {
       await seed(deps);
       const res = await app.send("GET", path, { headers: { range } });
@@ -325,7 +325,7 @@ describe("tarball", () => {
     },
   );
 
-  it("If-None-Match가 일치하면 만족 불가 Range에서도 304이고 연 body를 취소한다", async () => {
+  it("a matching If-None-Match is 304 even for an unsatisfiable Range, and cancels the opened body", async () => {
     await seed(deps);
     const spy = observeCancels(deps);
     const spied = createTestApp({ principal: principal("read"), deps: spy.deps });
@@ -337,7 +337,7 @@ describe("tarball", () => {
     expect(spy.cancelled()).toBe(1);
   });
 
-  it("만족 불가 Range의 416 경로에서 연 body도 취소한다", async () => {
+  it("the 416 path for an unsatisfiable Range also cancels the opened body", async () => {
     await seed(deps);
     const spy = observeCancels(deps);
     const spied = createTestApp({ principal: principal("read"), deps: spy.deps });
@@ -346,7 +346,7 @@ describe("tarball", () => {
     expect(spy.cancelled()).toBe(1);
   });
 
-  it("If-None-Match가 일치하면 304이고 Range보다 우선한다", async () => {
+  it("a matching If-None-Match is 304 and takes priority over Range", async () => {
     await seed(deps);
     const etag = (await app.send("GET", path)).headers.get("etag") as string;
     for (const header of [etag, `"x", ${etag}`, "*", etag.replace(/^W\//, "")]) {
@@ -359,7 +359,7 @@ describe("tarball", () => {
     expect((await app.send("GET", path, { headers: { "if-none-match": '"different"' } })).status).toBe(200);
   });
 
-  it("다른 패키지 이름 형태의 파일명은 404", async () => {
+  it("a filename in another package's name form is 404", async () => {
     await seed(deps);
     for (const p of ["/@acme/ui/-/other-1.0.0.tgz", "/@acme/ui/-/ui-1.0.0.zip", "/@acme/ui/-/ui-.tgz"]) {
       const res = await app.send("GET", p);
@@ -368,13 +368,13 @@ describe("tarball", () => {
     }
   });
 
-  it("없는 버전과 STAGING 버전은 404", async () => {
+  it("a missing version and a STAGING version are 404", async () => {
     await seed(deps, { version: "2.0.0", staging: true });
     expect((await app.send("GET", "/@acme/ui/-/ui-9.9.9.tgz")).status).toBe(404);
     expect((await app.send("GET", "/@acme/ui/-/ui-2.0.0.tgz")).status).toBe(404);
   });
 
-  it("메타데이터에는 있는데 blob이 없으면 500", async () => {
+  it("is 500 when metadata exists but the blob does not", async () => {
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     await seed(deps, { skipBlob: true });
     const res = await app.send("GET", path);
@@ -383,7 +383,7 @@ describe("tarball", () => {
     expect(spy).toHaveBeenCalled();
   });
 
-  it("packument의 dist.tarball URL을 그대로 요청하면 tarball을 받는다", async () => {
+  it("requesting the packument's dist.tarball URL as-is returns the tarball", async () => {
     await seed(deps);
     const doc = (await (await app.send("GET", "/@acme%2fui")).json()) as {
       versions: Record<string, { dist: { tarball: string } }>;
@@ -395,9 +395,9 @@ describe("tarball", () => {
   });
 });
 
-describe("하위 경로 REGISTRY_URL", () => {
-  // 하네스는 REGISTRY_URL을 빈 값(요청 origin)으로 고정하므로 라우트 핸들러를 직접 호출한다.
-  // 하네스에 `registryUrl`(또는 env 덮어쓰기) 옵션이 있으면 전체 요청 경로로 테스트할 수 있다.
+describe("subpath REGISTRY_URL", () => {
+  // The harness pins REGISTRY_URL to empty (the request origin), so the route handlers are called directly.
+  // If the harness gained a `registryUrl` (or env override) option, this could go through the full request path.
   const registryUrl = new URL("https://example.com/npm/");
 
   function context(method = "GET", headers: HeadersInit = {}): RequestContext {
@@ -423,16 +423,19 @@ describe("하위 경로 REGISTRY_URL", () => {
   it.each([
     ["@acme/ui", "1.0.0", "https://example.com/npm/@acme/ui/-/ui-1.0.0.tgz"],
     ["left-pad", "1.0.0", "https://example.com/npm/left-pad/-/left-pad-1.0.0.tgz"],
-  ])("%s의 dist.tarball은 하위 경로를 보존한다 (전체·축약·버전 manifest)", async (raw, version, expected) => {
-    await seed(deps, { name: raw, version });
-    const pkg = name(raw);
-    const full = (await (await packument(context(), pkg)).json()) as { versions: Record<string, Doc> };
-    expect(full.versions[version]?.dist.tarball).toBe(expected);
-    const abbreviated = (await (await packument(context("GET", { accept: ABBREVIATED }), pkg)).json()) as {
-      versions: Record<string, Doc>;
-    };
-    expect(abbreviated.versions[version]?.dist.tarball).toBe(expected);
-    const manifest = (await (await versionManifest(context(), pkg, version)).json()) as Doc;
-    expect(manifest.dist.tarball).toBe(expected);
-  });
+  ])(
+    "%s's dist.tarball preserves the subpath (full, abbreviated, and version manifest)",
+    async (raw, version, expected) => {
+      await seed(deps, { name: raw, version });
+      const pkg = name(raw);
+      const full = (await (await packument(context(), pkg)).json()) as { versions: Record<string, Doc> };
+      expect(full.versions[version]?.dist.tarball).toBe(expected);
+      const abbreviated = (await (await packument(context("GET", { accept: ABBREVIATED }), pkg)).json()) as {
+        versions: Record<string, Doc>;
+      };
+      expect(abbreviated.versions[version]?.dist.tarball).toBe(expected);
+      const manifest = (await (await versionManifest(context(), pkg, version)).json()) as Doc;
+      expect(manifest.dist.tarball).toBe(expected);
+    },
+  );
 });

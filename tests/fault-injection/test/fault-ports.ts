@@ -11,13 +11,13 @@ import type {
   VersionRecord,
 } from "@minpm/storage-ports";
 
-/** 실패 주입 규칙. `once`면 한 번만 실패하고 이후 호출은 위임한다. */
+/** Fault-injection rule. `once` fails a single call, then later calls are delegated. */
 interface Fault {
   error: Error;
   once: boolean;
 }
 
-/** 지정한 메서드 호출을 실패시키는 설정과 호출 횟수 기록. */
+/** Config that fails selected method calls, plus a call-count record. */
 class FaultPlan<M extends string> {
   readonly calls = new Map<M, number>();
   readonly #faults = new Map<M, Fault>();
@@ -34,7 +34,7 @@ class FaultPlan<M extends string> {
     this.#faults.delete(method);
   }
 
-  /** 호출을 기록하고, 실패가 걸려 있으면 그 오류를 던진다. */
+  /** Records the call and throws the armed error, if any. */
   hit(method: M): void {
     this.calls.set(method, this.count(method) + 1);
     const fault = this.#faults.get(method);
@@ -49,7 +49,7 @@ class FaultPlan<M extends string> {
 
 type BlobMethod = "putIfAbsent" | "get" | "head" | "delete";
 
-/** 메서드 호출을 실패시킬 수 있는 BlobStore. `putIfAbsent`를 실패시키면 R2 write 실패다(쓰기 전에 던진다). */
+/** BlobStore that can fail method calls. Failing `putIfAbsent` is an R2 write failure (thrown before the write). */
 export class FaultyBlobStore implements BlobStore {
   readonly plan = new FaultPlan<BlobMethod>();
 
@@ -80,9 +80,9 @@ export class FaultyBlobStore implements BlobStore {
 type MetadataMethod = "reserveVersion" | "commitVersion" | "resolvePackage" | "resolveVersion" | "updateTag";
 
 /**
- * `commitVersion`에 두 종류의 실패를 걸 수 있는 MetadataStore.
- * - `failBefore`: 내부 호출 전에 실패한다 (D1 commit 실패. 상태 변화 없음).
- * - `failAfter`: 내부 호출이 성공한 뒤 실패한다 (커밋은 됐지만 응답이 끊김).
+ * MetadataStore that can arm two kinds of failure on `commitVersion`.
+ * - `failBefore`: fails before the inner call (D1 commit failure. No state change).
+ * - `failAfter`: fails after the inner call succeeds (committed, but the response was dropped).
  */
 export class FaultyMetadataStore implements MetadataStore {
   readonly plan = new FaultPlan<MetadataMethod>();
