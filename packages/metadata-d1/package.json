@@ -1,8 +1,14 @@
 {
   "name": "@minpm/metadata-d1",
   "version": "0.1.0",
-  "description": "D1 adapter for MetadataStore and D1 migrations",
+  "description": "Cloudflare D1 adapter and SQL migrations for minpm MetadataStore and AuthStore",
   "license": "MIT",
+  "keywords": [
+    "minpm",
+    "npm-registry",
+    "cloudflare-d1",
+    "cloudflare-workers"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/telicity-ai/minpm.git",

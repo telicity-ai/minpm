@@ -1,8 +1,28 @@
 {
   "name": "minpm",
   "private": true,
-  "description": "Cloudflare-first self-hosted npm registry (BYOC + BYOS)",
+  "description": "Self-hosted private npm registry on Cloudflare Workers, R2, and D1 (BYOC + BYOS)",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/telicity-ai/minpm.git"
+  },
+  "homepage": "https://github.com/telicity-ai/minpm#readme",
+  "bugs": "https://github.com/telicity-ai/minpm/issues",
+  "keywords": [
+    "npm",
+    "npm-registry",
+    "private-registry",
+    "self-hosted",
+    "cloudflare-workers",
+    "cloudflare-r2",
+    "cloudflare-d1",
+    "cloudflare-access",
+    "oidc",
+    "trusted-publishing",
+    "byoc",
+    "hono"
+  ],
   "type": "module",
   "packageManager": "bun@1.4.3",
   "engines": {

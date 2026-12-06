@@ -1,8 +1,18 @@
 {
   "name": "@minpm/cli",
   "version": "0.1.0",
-  "description": "Deploy / token / backup / doctor CLI for a self-hosted minpm registry",
+  "description": "CLI for self-hosted minpm registries: token management, Cloudflare Access SSO login, and OIDC trust policies",
   "license": "MIT",
+  "keywords": [
+    "minpm",
+    "npm-registry",
+    "private-registry",
+    "cli",
+    "cloudflare-workers",
+    "cloudflare-access",
+    "oidc",
+    "trusted-publishing"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/telicity-ai/minpm.git",

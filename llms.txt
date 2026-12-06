@@ -1,0 +1,54 @@
+# minpm
+
+> Open-source, self-hosted private npm registry deployed on Cloudflare Workers, R2, and D1 (BYOC + BYOS), with scoped Bearer tokens, Cloudflare Access SSO login (`minpm login`), and GitHub Actions OIDC trusted publishing.
+
+## Overview
+
+- Repository: https://github.com/telicity-ai/minpm
+- License: MIT
+- Status: 0.1 (M1 Private Core)
+- Stack: TypeScript, Hono, Cloudflare Workers, Cloudflare R2 (tarball blobs), Cloudflare D1 (SQL metadata & hashed tokens), Bun (workspace package manager), Node 24 (wrangler, vitest, tsc)
+- Verified client: npm (pnpm, Yarn Modern, and Bun verification planned for M2)
+
+## Key Capabilities
+
+- Standard npm registry protocol for scoped private packages (`npm publish`, `npm install`, transitive dependencies, `npm publish --tag`)
+- Immutable package versions with staging state machine and cron-based reconciliation
+- Fail-closed authentication gate (INV-4): no R2 or D1 package reads before authentication succeeds
+- Scoped Bearer tokens (`minpm_<id>_<secret>`, HMAC-SHA256 hashed with `TOKEN_PEPPER`) with `read`, `publish`, and `admin` permissions
+- Operator CLI (`@minpm/cli`): `minpm token create | list | revoke`, `minpm login`, `minpm trust add | list | remove`
+- Developer self-service login: `minpm login` using Cloudflare Access JWT verification + RFC 8252 loopback + PKCE
+- CI publishing without long-lived secrets: GitHub Actions OIDC exchange (npm trusted publishing) with per-package trust policies
+
+## Deployment Model
+
+Production deployments live in a separate project that installs `@minpm/worker` and `@minpm/metadata-d1` and re-exports `@minpm/worker` with user-owned `wrangler.jsonc` bindings:
+- `BLOBS` (R2 bucket, private — no public access)
+- `DB` (D1 database, migrations from `@minpm/metadata-d1/migrations`)
+- `REGISTRY_URL` (public registry host or subpath)
+- `TOKEN_PEPPER` (Cloudflare Worker secret)
+- `AUTH_RATE_LIMIT` (Rate Limiting binding for unauthenticated auth endpoints)
+- `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` (optional Cloudflare Access config for `/-/web/*`)
+
+## Documentation
+
+- [README](https://github.com/telicity-ai/minpm/blob/main/README.md): Overview, status, layout, local development, client setup, and FAQ
+- [Architecture](https://github.com/telicity-ai/minpm/blob/main/docs/architecture.md): Layered hexagonal architecture, dependency-cruiser rules, Hono path normalization, and port contracts
+- [Docs Index & Roadmap](https://github.com/telicity-ai/minpm/blob/main/docs/README.md): ADRs, milestones (M0–M3, P1–P2), settled URL/package-name rules, and open decisions
+- [Deploy Guide](https://github.com/telicity-ai/minpm/blob/main/docs/operations/deploy.md): Separate deployment project setup, Env contract, first deploy, token issuance, and local rehearsal
+- [CI Publishing Guide](https://github.com/telicity-ai/minpm/blob/main/docs/operations/ci-publishing.md): GitHub Actions OIDC trusted publishing and `minpm trust`
+- [Release Guide](https://github.com/telicity-ai/minpm/blob/main/docs/operations/release.md): Versioning `@minpm/*` packages with Changesets and publishing tarballs
+- [Backup](https://github.com/telicity-ai/minpm/blob/main/docs/operations/backup.md), [Restore](https://github.com/telicity-ai/minpm/blob/main/docs/operations/restore.md), [Upgrade](https://github.com/telicity-ai/minpm/blob/main/docs/operations/upgrade.md): Operations runbooks
+- [ADR-06: Token Model & Issuance](https://github.com/telicity-ai/minpm/blob/main/docs/adr/ADR-06-token-issuance.md): Token format, Cloudflare Access + PKCE self-service login, and expiry/revocation policy
+- [ADR-07: CI OIDC Trusted Publishing](https://github.com/telicity-ai/minpm/blob/main/docs/adr/ADR-07-ci-oidc-trusted-publishing.md): GitHub Actions OIDC JWT verification and trust policies
+- [Security Policy](https://github.com/telicity-ai/minpm/blob/main/SECURITY.md): Vulnerability reporting and security scope
+- [Contributing](https://github.com/telicity-ai/minpm/blob/main/CONTRIBUTING.md): Development workflow, checks, code rules, and Conventional Commits
+
+## Workspace Packages
+
+- `@minpm/worker` (`apps/worker`): Cloudflare Worker HTTP API router and auth gate
+- `@minpm/cli` (`apps/cli`): Operator and login CLI (`minpm`)
+- `@minpm/registry-core` (`packages/registry-core`): Runtime-neutral domain rules and use cases
+- `@minpm/storage-ports` (`packages/storage-ports`): `BlobStore`, `MetadataStore`, and `AuthStore` port interfaces
+- `@minpm/storage-r2` (`packages/storage-r2`): Cloudflare R2 adapter for `BlobStore`
+- `@minpm/metadata-d1` (`packages/metadata-d1`): Cloudflare D1 adapter and SQL migrations

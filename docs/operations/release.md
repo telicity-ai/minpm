@@ -21,9 +21,9 @@ Procedure for bumping `@minpm/*` package versions and publishing them to a regis
 
 `scripts/publish.ts` does not contain a registry address. The npm config of the environment that runs it decides.
 
-- The repository is private today, so we do not publish to public npm (`registry.npmjs.org`).
-- Publish to a private registry the operator runs with minpm. `@minpm/*` is unbuilt source, so publishing it to public npm would make the source public.
-- Publishing to public npm is decided when the repository is made public. At that point, add `--access public` and trusted publishing (GitHub Actions OIDC).
+- `@minpm/*` packages are not published to public npm (`registry.npmjs.org`) yet.
+- For now, publish to a private registry the operator runs with minpm.
+- When ready to publish to public npm, add `--access public` and trusted publishing (GitHub Actions OIDC).
 
 When publishing to a private registry, send the `@minpm` scope to that registry and provide a publish token.
 Issue the token with `minpm token create --permission publish --scope @minpm`.

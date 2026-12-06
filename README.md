@@ -1,9 +1,18 @@
 # minpm
 
-Self-hosted npm-compatible private registry, deployed to a user-owned Cloudflare account (Worker + R2 + D1).
-Bring Your Own Cloud + Bring Your Own Storage: cost and data ownership both stay with the user.
+**Self-hosted private npm registry built for Cloudflare Workers, R2, and D1.**
+
+minpm is an open-source, serverless, npm-compatible private package registry that deploys directly into your own Cloudflare account. Built around **Bring Your Own Cloud (BYOC)** and **Bring Your Own Storage (BYOS)**, it stores package tarballs in Cloudflare R2, package metadata and hashed tokens in Cloudflare D1, and serves the standard npm registry protocol from a Hono-powered Cloudflare Worker — with no long-lived servers to operate and full ownership of your data and costs.
 
 > Status: 0.1 (M1 Private Core). Before 1.0, a minor version may include an incompatible change.
+
+## Why minpm?
+
+- **Serverless & zero-server ops**: Runs on Cloudflare Workers, R2 (tarball blobs), and D1 (SQL metadata) with no VMs, containers, or external databases to manage.
+- **Full data & cost ownership (BYOC + BYOS)**: Deploy to your own Cloudflare account using your own custom domain or subpath (`REGISTRY_URL`), keeping private packages out of third-party hosted registries.
+- **Standard npm protocol**: Uses standard npm registry URLs and package name rules (`validate-npm-package-name`) with scoped private packages, immutable versions, and fail-closed authentication.
+- **Modern authentication built in**: Supports scoped Bearer tokens (`read` / `publish` / `admin`), browser-based self-service developer login via **Cloudflare Access SSO + PKCE** (`minpm login`), and tokenless CI publishing via **GitHub Actions OIDC (npm trusted publishing)**.
+- **Clean layered architecture**: Storage-agnostic core (`@minpm/registry-core`) separated from Cloudflare R2 and D1 adapters behind explicit port contracts (`@minpm/storage-ports`).
 
 ## Status
 
@@ -122,6 +131,29 @@ Do not commit a token to the repository. There is no `npm login` web flow. A tok
 - An operator issues one with `minpm token create` ([deploy doc](docs/operations/deploy.md#issuing-the-first-admin-token)).
 - A user receives a `read` token directly with `minpm login` ([deploy doc](docs/operations/deploy.md#self-service-login-minpm-login)).
 - GitHub Actions publishes with trusted publishing and no stored token ([Publishing from CI](docs/operations/ci-publishing.md)).
+
+## FAQ
+
+### How does minpm compare to Verdaccio, GitHub Packages, or Artifactory?
+
+- **vs. Verdaccio**: Verdaccio runs as a stateful Node.js server you host and maintain yourself. minpm is serverless by design, running directly on Cloudflare Workers with R2 for tarball storage and D1 for metadata.
+- **vs. GitHub Packages / Artifactory**: Managed SaaS registries store your private packages on vendor infrastructure and tie pricing or access policies to that platform. minpm is BYOC + BYOS: everything runs inside your own Cloudflare account with Cloudflare Access SSO and GitHub Actions OIDC.
+
+### What Cloudflare resources are required?
+
+One Cloudflare Worker, one private R2 bucket (`BLOBS`), one D1 database (`DB`), a Workers Rate Limiting binding (`AUTH_RATE_LIMIT`), and a `TOKEN_PEPPER` secret. Cloudflare Access (`ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`) is optional and only needed if you enable `minpm login` self-service SSO.
+
+### Which package managers are supported?
+
+In v0.1 (M1), `npm` is verified end to end for publishing and installing scoped private packages, transitive dependencies, and `--tag`. Full compatibility verification for `pnpm`, Yarn Modern, and `Bun` is planned for M2.
+
+### How does authentication work for developers and CI?
+
+All package endpoints fail closed before touching R2 or D1. Tokens use the `minpm_<id>_<secret>` format and are stored only as HMAC-SHA256 hashes in D1. Developers can obtain short-lived or expiring `read` tokens via `minpm login` (Cloudflare Access + PKCE), operators manage tokens with `minpm token`, and GitHub Actions workflows publish without static secrets via OIDC trusted publishing (`minpm trust`).
+
+### Can minpm proxy public packages from npmjs.org?
+
+Not yet. v0.1 focuses on private scoped packages only; upstream public package proxying and caching are planned for P1.
 
 ## Contributing
 
