@@ -1,8 +1,16 @@
 {
   "name": "@minpm/registry-core",
   "version": "0.1.0",
-  "description": "Publish / resolve / dist-tag / policy logic, storage-agnostic",
+  "description": "Storage-agnostic npm registry core: publish, resolve, dist-tag, token auth, and OIDC policy logic",
   "license": "MIT",
+  "keywords": [
+    "minpm",
+    "npm-registry",
+    "private-registry",
+    "package-registry",
+    "oidc",
+    "typescript"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/telicity-ai/minpm.git",

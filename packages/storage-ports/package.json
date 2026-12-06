@@ -1,8 +1,14 @@
 {
   "name": "@minpm/storage-ports",
   "version": "0.1.0",
-  "description": "BlobStore / MetadataStore contracts (spec §2.3)",
+  "description": "Storage port contracts (BlobStore, MetadataStore, AuthStore) for minpm registries",
   "license": "MIT",
+  "keywords": [
+    "minpm",
+    "npm-registry",
+    "storage-ports",
+    "typescript"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/telicity-ai/minpm.git",

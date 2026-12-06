@@ -1,8 +1,20 @@
 {
   "name": "@minpm/worker",
   "version": "0.1.0",
-  "description": "npm-compatible registry HTTP API on Cloudflare Workers",
+  "description": "Self-hosted private npm registry HTTP API for Cloudflare Workers, R2, and D1",
   "license": "MIT",
+  "keywords": [
+    "minpm",
+    "npm-registry",
+    "private-registry",
+    "self-hosted",
+    "cloudflare-workers",
+    "cloudflare-r2",
+    "cloudflare-d1",
+    "cloudflare-access",
+    "oidc",
+    "hono"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/telicity-ai/minpm.git",

@@ -1,8 +1,14 @@
 {
   "name": "@minpm/storage-r2",
   "version": "0.1.0",
-  "description": "R2 Workers binding adapter for BlobStore",
+  "description": "Cloudflare R2 Workers binding adapter for minpm BlobStore",
   "license": "MIT",
+  "keywords": [
+    "minpm",
+    "npm-registry",
+    "cloudflare-r2",
+    "cloudflare-workers"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/telicity-ai/minpm.git",
